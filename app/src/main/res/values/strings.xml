@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">Findzo</string>
+    <string name="app_tagline">Find anything. Nearby.</string>
+    <string name="search_placeholder">What are you looking for?</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="sign_in_headline">Discover products in nearby local shops</string>
+    <string name="sign_in_subtitle">Search real local inventory, compare exact prices, and reserve for quick in-store pickup.</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_shops">Shops</string>
+    <string name="nav_saved">Saved</string>
+    <string name="nav_orders">Pickups</string>
+    <string name="nav_profile">Profile</string>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_inventory">Products</string>
+    <string name="nav_requests">Requests</string>
+    <string name="nav_my_shop">My Shop</string>
+    <string name="mode_customer">Customer Mode</string>
+    <string name="mode_shopkeeper">Shopkeeper Mode</string>
+    <string name="reserve_for_pickup">Reserve for Pickup</string>
+    <string name="in_store_pickup_only">In-store pickup only — pay directly at the shop</string>
+    <string name="seed_starter_data">Load Starter Local Shops &amp; Products</string>
+    <string name="google_reviews_title">Reviews on Google</string>
+    <string name="google_reviews_attribution">Source: Google Business Profile. View directly on Google Maps.</string>
+    <string name="findit_reviews_title">Findzo Customer Reviews</string>
+    <string name="open_in_google_maps">Open on Google Maps</string>
+    <string name="stock_available">Available</string>
+    <string name="stock_low">Low Stock</string>
+    <string name="stock_out">Out of Stock</string>
+    <string name="stock_unconfirmed">Unconfirmed</string>
+    <string name="unconfirmed_stock_warning">Stock not recently confirmed — shopkeeper must verify availability before pickup.</string>
+    <string name="verification_pending">Pending Verification</string>
+    <string name="verification_verified">Verified Local Shop</string>
+    <string name="verification_suspended">Suspended</string>
+    <string name="featured_label">Featured</string>
+    <string name="language_ready_note">English (Ready for Hindi &amp; Bengali)</string>
+</resources>

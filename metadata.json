@@ -1,0 +1,6 @@
+{
+  "name": "Findzo",
+  "description": "Find anything. Nearby. Hyperlocal product discovery, local price comparison, and in-store pickup reservations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

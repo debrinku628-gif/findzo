@@ -1,0 +1,207 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated user profile for FindIt customers and shopkeepers.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "displayName": { "type": "string", "description": "User full name." },
+        "phoneNumber": { "type": "string", "description": "User contact phone number stored privately." },
+        "photoUrl": { "type": "string", "description": "Optional user profile avatar URL." },
+        "activeMode": { "type": "string", "enum": ["CUSTOMER", "SHOPKEEPER"], "description": "Account role locked at registration (CUSTOMER or SHOPKEEPER)." },
+        "preferredLanguage": { "type": "string", "enum": ["en", "hi", "bn", "ta", "es"], "description": "Optional user-selected app language code." },
+        "locationLabel": { "type": "string", "description": "Selected neighborhood or area label." },
+        "latitude": { "type": "number", "description": "Last selected latitude." },
+        "longitude": { "type": "number", "description": "Last selected longitude." },
+        "recentSearches": { "type": "array", "description": "Up to 15 recent customer search queries." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of account creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last profile update." }
+      },
+      "required": ["userId", "displayName", "phoneNumber", "activeMode", "locationLabel", "latitude", "longitude", "recentSearches", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Retail product category manageable by administrators.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Display name of the retail category." },
+        "iconKey": { "type": "string", "description": "Material icon lookup key." },
+        "sortOrder": { "type": "integer", "description": "Display ordering index." },
+        "active": { "type": "boolean", "description": "Whether category is visible in customer discovery." },
+        "seededBy": { "type": "string", "description": "Optional UID of initial starter seeder." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of creation." }
+      },
+      "required": ["name", "iconKey", "sortOrder", "active", "createdAt"]
+    },
+    "Shop": {
+      "title": "Shop",
+      "description": "Physical neighborhood retail store registered on FindIt.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "UID of the shopkeeper who owns this shop." },
+        "ownerName": { "type": "string", "description": "Shop owner name." },
+        "ownerPhone": { "type": "string", "description": "Shop owner contact phone." },
+        "name": { "type": "string", "description": "Physical shop name." },
+        "categoryId": { "type": "string", "description": "Primary retail category ID." },
+        "address": { "type": "string", "description": "Street address of the physical shop." },
+        "latitude": { "type": "number", "description": "Shop latitude coordinate." },
+        "longitude": { "type": "number", "description": "Shop longitude coordinate." },
+        "openingHours": { "type": "string", "description": "Business opening hours text." },
+        "contactPhone": { "type": "string", "description": "Public business phone number." },
+        "contactEmail": { "type": "string", "description": "Optional public business email." },
+        "photoUrl": { "type": "string", "description": "Optional shopfront photo preset or compressed data URI." },
+        "verificationStatus": { "type": "string", "enum": ["PENDING", "VERIFIED", "SUSPENDED"], "description": "Admin verification state." },
+        "featured": { "type": "boolean", "description": "Paid or curated featured shop status managed by admin." },
+        "googleListed": { "type": "boolean", "description": "True if shop has a Google Business Profile." },
+        "googleMapsUrl": { "type": "string", "description": "Optional external Google Maps/Business Profile URL." },
+        "googleRating": { "type": "number", "description": "Optional external Google rating display value." },
+        "googleReviewCount": { "type": "integer", "description": "Optional external Google review count." },
+        "findItAverageRating": { "type": "number", "description": "FindIt native average rating for non-Google shops." },
+        "findItReviewCount": { "type": "integer", "description": "FindIt native review count for non-Google shops." },
+        "active": { "type": "boolean", "description": "Whether shop is publicly discoverable." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of shop registration." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
+      },
+      "required": ["ownerId", "ownerName", "ownerPhone", "name", "categoryId", "address", "latitude", "longitude", "openingHours", "contactPhone", "verificationStatus", "featured", "googleListed", "findItAverageRating", "findItReviewCount", "active", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Physical product listed by a registered shop with real-time stock freshness.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "description": "Owning shop document ID." },
+        "shopOwnerId": { "type": "string", "description": "Denormalized UID of shop owner for zero-trust rules." },
+        "shopName": { "type": "string", "description": "Denormalized shop name." },
+        "categoryId": { "type": "string", "description": "Retail category ID." },
+        "name": { "type": "string", "description": "Product name." },
+        "brand": { "type": "string", "description": "Product brand name." },
+        "modelNumber": { "type": "string", "description": "Product model or SKU identifier." },
+        "canonicalModelKey": { "type": "string", "description": "Normalized brand+model key for accurate price comparison." },
+        "alternativeNames": { "type": "array", "description": "Up to 10 alternative local or colloquial search terms." },
+        "description": { "type": "string", "description": "Product description and specifications." },
+        "price": { "type": "number", "description": "Retail price." },
+        "stockQuantity": { "type": "integer", "description": "Available unit quantity." },
+        "stockStatus": { "type": "string", "enum": ["AVAILABLE", "LOW_STOCK", "OUT_OF_STOCK", "UNCONFIRMED"], "description": "Current stock status." },
+        "staleAfterHours": { "type": "integer", "description": "Configurable staleness window in hours." },
+        "imageUrls": { "type": "array", "description": "Up to 5 product images (uploaded thumbnails or approved catalog presets)." },
+        "photoSource": { "type": "string", "enum": ["SHOP_UPLOAD", "CATALOG_APPROVED"], "description": "Photo origin indicator." },
+        "popularityCount": { "type": "integer", "description": "Discovery popularity counter." },
+        "active": { "type": "boolean", "description": "Whether listing is visible to customers." },
+        "stockConfirmedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when shopkeeper last confirmed stock." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last edit." }
+      },
+      "required": ["shopId", "shopOwnerId", "shopName", "categoryId", "name", "brand", "modelNumber", "canonicalModelKey", "alternativeNames", "description", "price", "stockQuantity", "stockStatus", "staleAfterHours", "imageUrls", "photoSource", "popularityCount", "active", "stockConfirmedAt", "createdAt", "updatedAt"]
+    },
+    "Reservation": {
+      "title": "Reservation",
+      "description": "In-store pickup reservation connecting customer, product, and shopkeeper.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string", "description": "UID of customer placing reservation." },
+        "customerName": { "type": "string", "description": "Customer display name." },
+        "customerPhone": { "type": "string", "description": "Customer contact phone for pickup coordination." },
+        "shopId": { "type": "string", "description": "Target shop ID." },
+        "shopOwnerId": { "type": "string", "description": "Denormalized UID of shopkeeper." },
+        "shopName": { "type": "string", "description": "Shop display name." },
+        "productId": { "type": "string", "description": "Reserved product ID." },
+        "productName": { "type": "string", "description": "Reserved product name." },
+        "productPrice": { "type": "number", "description": "Unit price at reservation time." },
+        "quantity": { "type": "integer", "description": "Quantity requested for pickup." },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "READY_FOR_PICKUP", "COLLECTED", "REJECTED", "CANCELLED", "EXPIRED"], "description": "Workflow status." },
+        "pickupNote": { "type": "string", "description": "Optional customer pickup timing note." },
+        "statusNote": { "type": "string", "description": "Optional shopkeeper response or cancellation note." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of reservation creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last status update." }
+      },
+      "required": ["customerId", "customerName", "customerPhone", "shopId", "shopOwnerId", "shopName", "productId", "productName", "productPrice", "quantity", "status", "createdAt", "updatedAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "FindIt native review for shops without a Google Business Profile.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "description": "Reviewed shop ID." },
+        "shopOwnerId": { "type": "string", "description": "Denormalized UID of shop owner." },
+        "shopName": { "type": "string", "description": "Shop name." },
+        "customerId": { "type": "string", "description": "UID of reviewing customer." },
+        "customerName": { "type": "string", "description": "Customer display name." },
+        "rating": { "type": "integer", "description": "Star rating from 1 to 5." },
+        "comment": { "type": "string", "description": "Written customer feedback." },
+        "reviewSource": { "type": "string", "enum": ["FINDIT"], "description": "Source marker enforcing FindIt-only database storage." },
+        "verifiedInteraction": { "type": "boolean", "description": "True if customer completed a pickup at this shop." },
+        "shopkeeperReply": { "type": "string", "description": "Optional public reply posted by shop owner." },
+        "active": { "type": "boolean", "description": "Visible unless moderated by admin." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of submission." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of edit or reply." }
+      },
+      "required": ["shopId", "shopOwnerId", "shopName", "customerId", "customerName", "rating", "comment", "reviewSource", "verifiedInteraction", "active", "createdAt", "updatedAt"]
+    },
+    "WishlistItem": {
+      "title": "WishlistItem",
+      "description": "Customer saved favourite product entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner customer UID." },
+        "productId": { "type": "string", "description": "Saved product ID." },
+        "shopId": { "type": "string", "description": "Shop ID of saved product." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when saved." }
+      },
+      "required": ["userId", "productId", "shopId", "createdAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "In-app notification for reservation and stock updates.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "description": "UID receiving notification." },
+        "senderId": { "type": "string", "description": "UID triggering notification." },
+        "type": { "type": "string", "enum": ["RESERVATION_REQUEST", "RESERVATION_ACCEPTED", "RESERVATION_REJECTED", "RESERVATION_READY", "RESERVATION_COLLECTED", "RESERVATION_CANCELLED", "STOCK_UPDATED"], "description": "Notification event category." },
+        "title": { "type": "string", "description": "Short notification title." },
+        "message": { "type": "string", "description": "Detailed notification message." },
+        "relatedId": { "type": "string", "description": "Related reservation or product ID." },
+        "read": { "type": "boolean", "description": "Read status flag." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of notification." }
+      },
+      "required": ["recipientId", "senderId", "type", "title", "message", "relatedId", "read", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Abuse or suspicious review report submitted for Admin Web Dashboard moderation.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "description": "UID of reporting user." },
+        "targetType": { "type": "string", "enum": ["REVIEW", "SHOP", "PRODUCT"], "description": "Reported entity type." },
+        "targetId": { "type": "string", "description": "ID of reported entity." },
+        "reason": { "type": "string", "description": "Short abuse category." },
+        "details": { "type": "string", "description": "Detailed report description." },
+        "status": { "type": "string", "enum": ["OPEN", "REVIEWED", "DISMISSED"], "description": "Moderation status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of report submission." }
+      },
+      "required": ["reporterId", "targetType", "targetId", "reason", "details", "status", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized platform administrator managed outside the mobile app.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "description": "Administrator email." },
+        "role": { "type": "string", "description": "Admin permission tier." }
+      },
+      "required": ["email", "role"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Private user account profiles." },
+    "/categories/{categoryId}": { "schema": { "$ref": "#/entities/Category" }, "description": "Retail product categories." },
+    "/shops/{shopId}": { "schema": { "$ref": "#/entities/Shop" }, "description": "Registered physical local shops." },
+    "/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Shop product listings and stock status." },
+    "/reservations/{reservationId}": { "schema": { "$ref": "#/entities/Reservation" }, "description": "In-store pickup reservations." },
+    "/reviews/{reviewId}": { "schema": { "$ref": "#/entities/Review" }, "description": "FindIt native reviews for non-Google-listed shops." },
+    "/wishlists/{wishlistId}": { "schema": { "$ref": "#/entities/WishlistItem" }, "description": "Customer saved products." },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/NotificationItem" }, "description": "User real-time notifications." },
+    "/reports/{reportId}": { "schema": { "$ref": "#/entities/Report" }, "description": "Abuse and suspicious review reports for admin moderation." },
+    "/admin_users/{adminId}": { "schema": { "$ref": "#/entities/AdminUser" }, "description": "Admin web dashboard authorization directory." }
+  }
+}

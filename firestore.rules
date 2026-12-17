@@ -1,0 +1,451 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admin_users/$(request.auth.uid));
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.phoneNumber is string && data.phoneNumber.size() <= 30 &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 2000)) &&
+        data.activeMode in ['CUSTOMER', 'SHOPKEEPER'] &&
+        (!('preferredLanguage' in data) || data.preferredLanguage in ['en', 'hi', 'bn', 'ta', 'es']) &&
+        data.locationLabel is string && data.locationLabel.size() >= 1 && data.locationLabel.size() <= 120 &&
+        data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+        data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+        data.recentSearches is list && data.recentSearches.size() <= 15 &&
+        (data.recentSearches.size() == 0 || (data.recentSearches[0] is string && data.recentSearches[0].size() <= 80)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCategory(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 40 &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100 &&
+        data.active is bool &&
+        (!('seededBy' in data) || (data.seededBy is string && data.seededBy.size() <= 128)) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidShop(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
+        data.ownerPhone is string && data.ownerPhone.size() >= 5 && data.ownerPhone.size() <= 30 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 64 &&
+        data.address is string && data.address.size() >= 4 && data.address.size() <= 240 &&
+        data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+        data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+        data.openingHours is string && data.openingHours.size() >= 2 && data.openingHours.size() <= 120 &&
+        data.contactPhone is string && data.contactPhone.size() >= 5 && data.contactPhone.size() <= 30 &&
+        (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 120)) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 120000)) &&
+        data.verificationStatus in ['PENDING', 'VERIFIED', 'SUSPENDED'] &&
+        data.featured is bool &&
+        data.googleListed is bool &&
+        (!('googleMapsUrl' in data) || (data.googleMapsUrl is string && data.googleMapsUrl.size() <= 500)) &&
+        (!('googleRating' in data) || (data.googleRating is number && data.googleRating >= 0 && data.googleRating <= 5)) &&
+        (!('googleReviewCount' in data) || (data.googleReviewCount is int && data.googleReviewCount >= 0 && data.googleReviewCount <= 1000000)) &&
+        data.findItAverageRating is number && data.findItAverageRating >= 0 && data.findItAverageRating <= 5 &&
+        data.findItReviewCount is int && data.findItReviewCount >= 0 && data.findItReviewCount <= 1000000 &&
+        data.active is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidProduct(data) {
+      return data.shopId is string && isValidId(data.shopId) &&
+        data.shopOwnerId is string && data.shopOwnerId.size() >= 1 && data.shopOwnerId.size() <= 128 &&
+        data.shopName is string && data.shopName.size() >= 2 && data.shopName.size() <= 100 &&
+        data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 64 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80 &&
+        data.modelNumber is string && data.modelNumber.size() <= 80 &&
+        data.canonicalModelKey is string && data.canonicalModelKey.size() <= 160 &&
+        data.alternativeNames is list && data.alternativeNames.size() <= 10 &&
+        (data.alternativeNames.size() == 0 || (data.alternativeNames[0] is string && data.alternativeNames[0].size() <= 60)) &&
+        data.description is string && data.description.size() <= 1000 &&
+        data.price is number && data.price >= 0 && data.price <= 10000000 &&
+        data.stockQuantity is int && data.stockQuantity >= 0 && data.stockQuantity <= 100000 &&
+        data.stockStatus in ['AVAILABLE', 'LOW_STOCK', 'OUT_OF_STOCK', 'UNCONFIRMED'] &&
+        data.staleAfterHours is int && data.staleAfterHours >= 1 && data.staleAfterHours <= 720 &&
+        data.imageUrls is list && data.imageUrls.size() <= 5 &&
+        (data.imageUrls.size() == 0 || (data.imageUrls[0] is string && data.imageUrls[0].size() <= 100000)) &&
+        data.photoSource in ['SHOP_UPLOAD', 'CATALOG_APPROVED'] &&
+        data.popularityCount is int && data.popularityCount >= 0 && data.popularityCount <= 10000000 &&
+        data.active is bool &&
+        isValidTimestamp(data.stockConfirmedAt) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReservation(data) {
+      return data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.customerPhone is string && data.customerPhone.size() <= 30 &&
+        data.shopId is string && isValidId(data.shopId) &&
+        data.shopOwnerId is string && data.shopOwnerId.size() >= 1 && data.shopOwnerId.size() <= 128 &&
+        data.shopName is string && data.shopName.size() >= 2 && data.shopName.size() <= 100 &&
+        data.productId is string && isValidId(data.productId) &&
+        data.productName is string && data.productName.size() >= 2 && data.productName.size() <= 120 &&
+        data.productPrice is number && data.productPrice >= 0 && data.productPrice <= 10000000 &&
+        data.quantity is int && data.quantity >= 1 && data.quantity <= 99 &&
+        data.status in ['PENDING', 'ACCEPTED', 'READY_FOR_PICKUP', 'COLLECTED', 'REJECTED', 'CANCELLED', 'EXPIRED'] &&
+        (!('pickupNote' in data) || (data.pickupNote is string && data.pickupNote.size() <= 300)) &&
+        (!('statusNote' in data) || (data.statusNote is string && data.statusNote.size() <= 300)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReview(data) {
+      return data.shopId is string && isValidId(data.shopId) &&
+        data.shopOwnerId is string && data.shopOwnerId.size() >= 1 && data.shopOwnerId.size() <= 128 &&
+        data.shopName is string && data.shopName.size() >= 2 && data.shopName.size() <= 100 &&
+        data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+        data.comment is string && data.comment.size() <= 600 &&
+        data.reviewSource == 'FINDIT' &&
+        data.verifiedInteraction is bool &&
+        (!('shopkeeperReply' in data) || (data.shopkeeperReply is string && data.shopkeeperReply.size() <= 400)) &&
+        data.active is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWishlist(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.productId is string && isValidId(data.productId) &&
+        data.shopId is string && isValidId(data.shopId) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidNotification(data) {
+      return data.recipientId is string && data.recipientId.size() >= 1 && data.recipientId.size() <= 128 &&
+        data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+        data.type in ['RESERVATION_REQUEST', 'RESERVATION_ACCEPTED', 'RESERVATION_REJECTED', 'RESERVATION_READY', 'RESERVATION_COLLECTED', 'RESERVATION_CANCELLED', 'STOCK_UPDATED'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 400 &&
+        data.relatedId is string && data.relatedId.size() <= 128 &&
+        data.read is bool &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidReport(data) {
+      return data.reporterId is string && data.reporterId.size() >= 1 && data.reporterId.size() <= 128 &&
+        data.targetType in ['REVIEW', 'SHOP', 'PRODUCT'] &&
+        data.targetId is string && isValidId(data.targetId) &&
+        data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 80 &&
+        data.details is string && data.details.size() <= 500 &&
+        data.status in ['OPEN', 'REVIEWED', 'DISMISSED'] &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // --- 1. USERS (Strictly owner-isolated PII) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'displayName', 'phoneNumber', 'activeMode', 'locationLabel', 'latitude', 'longitude', 'recentSearches', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'phoneNumber', 'photoUrl', 'activeMode', 'preferredLanguage', 'locationLabel', 'latitude', 'longitude', 'recentSearches', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        request.auth.uid == userId &&
+        incoming().userId == existing().userId &&
+        incoming().activeMode == existing().activeMode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phoneNumber', 'photoUrl', 'preferredLanguage', 'locationLabel', 'latitude', 'longitude', 'recentSearches', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- 2. CATEGORIES ---
+    match /categories/{categoryId} {
+      allow get: if isSignedIn() && isValidId(categoryId) && (existing().active == true || isAdmin());
+      allow list: if isSignedIn() && existing().active == true;
+
+      allow create: if isSignedIn() &&
+        isValidId(categoryId) &&
+        incoming().keys().hasAll(['name', 'iconKey', 'sortOrder', 'active', 'createdAt']) &&
+        incoming().keys().hasOnly(['name', 'iconKey', 'sortOrder', 'active', 'seededBy', 'createdAt']) &&
+        isValidCategory(incoming()) &&
+        (isAdmin() || (incoming().seededBy == request.auth.uid && incoming().active == true));
+
+      allow update: if isSignedIn() && isValidId(categoryId) && isValidCategory(incoming()) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(categoryId) && isAdmin();
+    }
+
+    // --- 3. SHOPS ---
+    match /shops/{shopId} {
+      allow get: if isSignedIn() && isValidId(shopId) && (existing().active == true || existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().active == true || existing().ownerId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(shopId) &&
+        incoming().keys().hasAll(['ownerId', 'ownerName', 'ownerPhone', 'name', 'categoryId', 'address', 'latitude', 'longitude', 'openingHours', 'contactPhone', 'verificationStatus', 'featured', 'googleListed', 'findItAverageRating', 'findItReviewCount', 'active', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerId', 'ownerName', 'ownerPhone', 'name', 'categoryId', 'address', 'latitude', 'longitude', 'openingHours', 'contactPhone', 'contactEmail', 'photoUrl', 'verificationStatus', 'featured', 'googleListed', 'googleMapsUrl', 'googleRating', 'googleReviewCount', 'findItAverageRating', 'findItReviewCount', 'active', 'createdAt', 'updatedAt']) &&
+        isValidShop(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().verificationStatus == 'PENDING' &&
+        incoming().featured == false &&
+        incoming().findItAverageRating == 0 &&
+        incoming().findItReviewCount == 0;
+
+      allow update: if isSignedIn() &&
+        isValidId(shopId) &&
+        isValidShop(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          // Action: Shopkeeper edits their own storefront (cannot self-verify or alter featured/ratings)
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().verificationStatus == existing().verificationStatus &&
+            incoming().featured == existing().featured &&
+            incoming().findItAverageRating == existing().findItAverageRating &&
+            incoming().findItReviewCount == existing().findItReviewCount &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'ownerPhone', 'name', 'categoryId', 'address', 'latitude', 'longitude', 'openingHours', 'contactPhone', 'contactEmail', 'photoUrl', 'googleListed', 'googleMapsUrl', 'googleRating', 'googleReviewCount', 'active', 'updatedAt'])
+          ) ||
+          // Action: Sync FindIt native review stats for non-Google-listed shop
+          (
+            existing().googleListed == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['findItAverageRating', 'findItReviewCount', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(shopId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // --- 4. PRODUCTS ---
+    match /products/{productId} {
+      allow get: if isSignedIn() && isValidId(productId) && (existing().active == true || existing().shopOwnerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().active == true || existing().shopOwnerId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(productId) &&
+        incoming().keys().hasAll(['shopId', 'shopOwnerId', 'shopName', 'categoryId', 'name', 'brand', 'modelNumber', 'canonicalModelKey', 'alternativeNames', 'description', 'price', 'stockQuantity', 'stockStatus', 'staleAfterHours', 'imageUrls', 'photoSource', 'popularityCount', 'active', 'stockConfirmedAt', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['shopId', 'shopOwnerId', 'shopName', 'categoryId', 'name', 'brand', 'modelNumber', 'canonicalModelKey', 'alternativeNames', 'description', 'price', 'stockQuantity', 'stockStatus', 'staleAfterHours', 'imageUrls', 'photoSource', 'popularityCount', 'active', 'stockConfirmedAt', 'createdAt', 'updatedAt']) &&
+        isValidProduct(incoming()) &&
+        incoming().shopOwnerId == request.auth.uid &&
+        exists(/databases/$(database)/documents/shops/$(incoming().shopId)) &&
+        get(/databases/$(database)/documents/shops/$(incoming().shopId)).data.ownerId == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+        isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        incoming().shopId == existing().shopId &&
+        incoming().shopOwnerId == existing().shopOwnerId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          // Action: Shopkeeper edits product details or stock
+          (
+            existing().shopOwnerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'categoryId', 'name', 'brand', 'modelNumber', 'canonicalModelKey', 'alternativeNames', 'description', 'price', 'stockQuantity', 'stockStatus', 'staleAfterHours', 'imageUrls', 'photoSource', 'active', 'stockConfirmedAt', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(productId) && (existing().shopOwnerId == request.auth.uid || isAdmin());
+    }
+
+    // --- 5. RESERVATIONS ---
+    match /reservations/{reservationId} {
+      allow get: if isSignedIn() && isValidId(reservationId) && (existing().customerId == request.auth.uid || existing().shopOwnerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().customerId == request.auth.uid || existing().shopOwnerId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(reservationId) &&
+        incoming().keys().hasAll(['customerId', 'customerName', 'customerPhone', 'shopId', 'shopOwnerId', 'shopName', 'productId', 'productName', 'productPrice', 'quantity', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['customerId', 'customerName', 'customerPhone', 'shopId', 'shopOwnerId', 'shopName', 'productId', 'productName', 'productPrice', 'quantity', 'status', 'pickupNote', 'statusNote', 'createdAt', 'updatedAt']) &&
+        isValidReservation(incoming()) &&
+        incoming().customerId == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        exists(/databases/$(database)/documents/shops/$(incoming().shopId)) &&
+        exists(/databases/$(database)/documents/products/$(incoming().productId)) &&
+        get(/databases/$(database)/documents/shops/$(incoming().shopId)).data.ownerId == incoming().shopOwnerId;
+
+      allow update: if isSignedIn() &&
+        isValidId(reservationId) &&
+        isValidReservation(incoming()) &&
+        incoming().customerId == existing().customerId &&
+        incoming().shopId == existing().shopId &&
+        incoming().shopOwnerId == existing().shopOwnerId &&
+        incoming().productId == existing().productId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          // Terminal states (COLLECTED, REJECTED, CANCELLED, EXPIRED) are locked
+          (
+            existing().status in ['PENDING', 'ACCEPTED', 'READY_FOR_PICKUP'] && (
+              // Action: Customer cancels pending/accepted reservation
+              (
+                existing().customerId == request.auth.uid &&
+                existing().status in ['PENDING', 'ACCEPTED'] &&
+                incoming().status == 'CANCELLED' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusNote', 'updatedAt'])
+              ) ||
+              // Action: Shopkeeper advances pickup workflow
+              (
+                existing().shopOwnerId == request.auth.uid &&
+                (
+                  (existing().status == 'PENDING' && incoming().status in ['ACCEPTED', 'REJECTED', 'EXPIRED']) ||
+                  (existing().status == 'ACCEPTED' && incoming().status in ['READY_FOR_PICKUP', 'CANCELLED', 'EXPIRED']) ||
+                  (existing().status == 'READY_FOR_PICKUP' && incoming().status in ['COLLECTED', 'EXPIRED'])
+                ) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusNote', 'updatedAt'])
+              )
+            )
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(reservationId) && isAdmin();
+    }
+
+    // --- 6. REVIEWS (FindIt native reviews for non-Google-listed shops only) ---
+    match /reviews/{reviewId} {
+      allow get: if isSignedIn() && isValidId(reviewId) && (existing().active == true || existing().customerId == request.auth.uid || existing().shopOwnerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().active == true || existing().customerId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(reviewId) &&
+        incoming().keys().hasAll(['shopId', 'shopOwnerId', 'shopName', 'customerId', 'customerName', 'rating', 'comment', 'reviewSource', 'verifiedInteraction', 'active', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['shopId', 'shopOwnerId', 'shopName', 'customerId', 'customerName', 'rating', 'comment', 'reviewSource', 'verifiedInteraction', 'active', 'createdAt', 'updatedAt']) &&
+        isValidReview(incoming()) &&
+        reviewId == incoming().shopId + '_' + request.auth.uid &&
+        incoming().customerId == request.auth.uid &&
+        incoming().active == true &&
+        exists(/databases/$(database)/documents/shops/$(incoming().shopId)) &&
+        get(/databases/$(database)/documents/shops/$(incoming().shopId)).data.googleListed == false &&
+        get(/databases/$(database)/documents/shops/$(incoming().shopId)).data.ownerId == incoming().shopOwnerId;
+
+      allow update: if isSignedIn() &&
+        isValidId(reviewId) &&
+        isValidReview(incoming()) &&
+        incoming().shopId == existing().shopId &&
+        incoming().shopOwnerId == existing().shopOwnerId &&
+        incoming().customerId == existing().customerId &&
+        incoming().reviewSource == existing().reviewSource &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          // Action: Customer edits their own rating/comment
+          (
+            existing().customerId == request.auth.uid &&
+            incoming().active == existing().active &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'comment', 'verifiedInteraction', 'updatedAt'])
+          ) ||
+          // Action: Shopkeeper posts public reply without altering customer rating/comment
+          (
+            existing().shopOwnerId == request.auth.uid &&
+            incoming().rating == existing().rating &&
+            incoming().comment == existing().comment &&
+            incoming().active == existing().active &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['shopkeeperReply', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(reviewId) && (existing().customerId == request.auth.uid || isAdmin());
+    }
+
+    // --- 7. WISHLISTS ---
+    match /wishlists/{wishlistId} {
+      allow get: if isSignedIn() && isValidId(wishlistId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+        isValidId(wishlistId) &&
+        incoming().keys().hasAll(['userId', 'productId', 'shopId', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'productId', 'shopId', 'createdAt']) &&
+        isValidWishlist(incoming()) &&
+        wishlistId == request.auth.uid + '_' + incoming().productId &&
+        incoming().userId == request.auth.uid;
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(wishlistId) && existing().userId == request.auth.uid;
+    }
+
+    // --- 8. NOTIFICATIONS ---
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && existing().recipientId == request.auth.uid;
+      allow list: if isSignedIn() && existing().recipientId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+        isValidId(notificationId) &&
+        incoming().keys().hasAll(['recipientId', 'senderId', 'type', 'title', 'message', 'relatedId', 'read', 'createdAt']) &&
+        incoming().keys().hasOnly(['recipientId', 'senderId', 'type', 'title', 'message', 'relatedId', 'read', 'createdAt']) &&
+        isValidNotification(incoming()) &&
+        incoming().senderId == request.auth.uid &&
+        incoming().read == false;
+
+      allow update: if isSignedIn() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        existing().recipientId == request.auth.uid &&
+        incoming().recipientId == existing().recipientId &&
+        incoming().senderId == existing().senderId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+
+      allow delete: if isSignedIn() && isValidId(notificationId) && existing().recipientId == request.auth.uid;
+    }
+
+    // --- 9. REPORTS (Abuse & suspicious review moderation queue) ---
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (existing().reporterId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().reporterId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+        isValidId(reportId) &&
+        incoming().keys().hasAll(['reporterId', 'targetType', 'targetId', 'reason', 'details', 'status', 'createdAt']) &&
+        incoming().keys().hasOnly(['reporterId', 'targetType', 'targetId', 'reason', 'details', 'status', 'createdAt']) &&
+        isValidReport(incoming()) &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'OPEN';
+
+      allow update: if isSignedIn() && isValidId(reportId) && isValidReport(incoming()) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(reportId) && isAdmin();
+    }
+
+    // --- 10. ADMIN USERS (Locked to server/console for separate Admin Web Dashboard) ---
+    match /admin_users/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+  }
+}
