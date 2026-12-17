@@ -95,6 +95,43 @@ jobs:
             exit 1
           fi
 
+      - name: Configure google-services.json
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+
+          if [[ -f app/google-services.json && -s app/google-services.json ]]; then
+            echo "Found existing app/google-services.json."
+          elif [[ -n "${GOOGLE_SERVICES_JSON:-}" ]]; then
+            TRIMMED_FIRST_CHAR="$(printf '%s' "${GOOGLE_SERVICES_JSON}" | tr -d '[:space:]' | cut -c1)"
+            if [[ "${TRIMMED_FIRST_CHAR}" == "{" ]]; then
+              printf '%s\n' "${GOOGLE_SERVICES_JSON}" > app/google-services.json
+            else
+              printf '%s' "${GOOGLE_SERVICES_JSON}" | base64 -d > app/google-services.json
+            fi
+            echo "Loaded app/google-services.json from GOOGLE_SERVICES_JSON secret."
+          elif [[ -f ./google-services.json && -s ./google-services.json ]]; then
+            cp -- ./google-services.json app/google-services.json
+            echo "Copied repository root google-services.json to app/google-services.json."
+          else
+            echo "::error::Missing app/google-services.json. Add the GOOGLE_SERVICES_JSON repository secret in GitHub (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          fi
+
+          if [[ ! -f app/google-services.json || ! -s app/google-services.json ]]; then
+            echo "::error::app/google-services.json is missing or empty after configuration."
+            exit 1
+          fi
+
+          if ! python3 -m json.tool app/google-services.json >/dev/null 2>&1; then
+            echo "::error::app/google-services.json is not valid JSON. Check the GOOGLE_SERVICES_JSON secret value."
+            exit 1
+          fi
+
+          echo "Verified app/google-services.json is valid JSON."
+
       - name: Build debug APK
         shell: bash
         run: |
