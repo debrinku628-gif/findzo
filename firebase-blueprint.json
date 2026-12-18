@@ -9,7 +9,7 @@
         "displayName": { "type": "string", "description": "User full name." },
         "phoneNumber": { "type": "string", "description": "User contact phone number stored privately." },
         "photoUrl": { "type": "string", "description": "Optional user profile avatar URL." },
-        "activeMode": { "type": "string", "enum": ["CUSTOMER", "SHOPKEEPER"], "description": "Account role locked at registration (CUSTOMER or SHOPKEEPER)." },
+        "activeMode": { "type": "string", "enum": ["CUSTOMER", "SHOPKEEPER"], "description": "Active user role (CUSTOMER or SHOPKEEPER)." },
         "preferredLanguage": { "type": "string", "enum": ["en", "hi", "bn", "ta", "es"], "description": "Optional user-selected app language code." },
         "locationLabel": { "type": "string", "description": "Selected neighborhood or area label." },
         "latitude": { "type": "number", "description": "Last selected latitude." },

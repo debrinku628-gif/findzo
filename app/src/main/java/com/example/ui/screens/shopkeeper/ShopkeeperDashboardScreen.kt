@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Storefront
@@ -26,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -54,8 +57,15 @@ import com.example.data.model.ReservationStatus
 import com.example.data.model.Review
 import com.example.data.model.Shop
 import com.example.data.model.StockStatus
+import androidx.compose.ui.graphics.Brush
+import com.example.ui.components.FindzoBrandLogoBadge
 import com.example.ui.components.ReservationStatusBadge
 import com.example.ui.components.VerificationBadge
+import com.example.ui.theme.FindzoBlue
+import com.example.ui.theme.FindzoChampagneGold
+import com.example.ui.theme.FindzoChampagneSoft
+import com.example.ui.theme.FindzoMidnight
+import com.example.ui.theme.FindzoMidnightElevated
 import com.example.ui.theme.StockAvailableBg
 import com.example.ui.theme.StockAvailableGreen
 import com.example.ui.theme.StockLowAmber
@@ -80,7 +90,9 @@ fun ShopkeeperDashboardScreen(
     onOpenNotifications: () -> Unit,
     onOpenLanguageSelector: () -> Unit,
     onSignOut: () -> Unit,
-    onReplyToReview: (Review, String) -> Unit
+    onReplyToReview: (Review, String) -> Unit,
+    isOwnerAdmin: Boolean = false,
+    onOpenAdminPanel: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val now = System.currentTimeMillis()
@@ -105,30 +117,67 @@ fun ShopkeeperDashboardScreen(
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Header
+        // Luxury Midnight Sapphire Executive Header
         item {
-            Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
+            Surface(
+                shape = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp),
+                color = Color.Transparent,
+                shadowElevation = 5.dp
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(FindzoMidnight, FindzoMidnightElevated, FindzoBlue)
+                            )
+                        )
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(strings.shopkeeperHub, style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            text = myShops.firstOrNull()?.name ?: strings.registerMyShop,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        FindzoBrandLogoBadge(
+                            size = 42.dp,
+                            cornerRadius = 12.dp,
+                            showSpecularSheen = true
                         )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.shopkeeperHub,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = myShops.firstOrNull()?.name ?: strings.registerMyShop,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = FindzoChampagneSoft
+                            )
+                        }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isOwnerAdmin) {
+                            IconButton(
+                                onClick = onOpenAdminPanel,
+                                modifier = Modifier.testTag("shopkeeper_open_admin_panel_button")
+                            ) {
+                                Icon(
+                                    Icons.Filled.AdminPanelSettings,
+                                    contentDescription = "Open Admin Panel",
+                                    tint = FindzoChampagneGold
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = onOpenLanguageSelector,
                             modifier = Modifier.testTag("shopkeeper_language_button")
                         ) {
-                            Icon(Icons.Filled.Language, contentDescription = strings.languageLabel)
+                            Icon(Icons.Filled.Language, contentDescription = strings.languageLabel, tint = Color.White)
                         }
                         IconButton(onClick = onOpenNotifications) {
                             BadgedBox(
@@ -138,7 +187,7 @@ fun ShopkeeperDashboardScreen(
                                     }
                                 }
                             ) {
-                                Icon(Icons.Filled.Notifications, contentDescription = "Notifications")
+                                Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = Color.White)
                             }
                         }
                         IconButton(
@@ -148,8 +197,66 @@ fun ShopkeeperDashboardScreen(
                             Icon(
                                 Icons.AutoMirrored.Filled.Logout,
                                 contentDescription = strings.signOut,
-                                tint = MaterialTheme.colorScheme.error
+                                tint = FindzoChampagneGold
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Owner-Only Private Admin Panel Card in Shopkeeper Mode (Strictly hidden from all other users)
+        if (isOwnerAdmin) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = FindzoMidnight),
+                    border = BorderStroke(1.dp, FindzoChampagneGold.copy(alpha = 0.7f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.AdminPanelSettings,
+                                contentDescription = null,
+                                tint = FindzoChampagneGold,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Text(
+                                text = "Findzo Admin Panel (Owner Only)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = "Verify shops, manage categories, moderate reviews & reports, and inspect all live platform activity.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.86f)
+                        )
+                        Button(
+                            onClick = onOpenAdminPanel,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("shopkeeper_admin_panel_card_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = FindzoChampagneGold,
+                                contentColor = FindzoMidnight
+                            )
+                        ) {
+                            Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Open Admin Panel", fontWeight = FontWeight.ExtraBold)
                         }
                     }
                 }

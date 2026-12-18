@@ -2,64 +2,87 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// FindIt Brand Palette — Modern Minimal Green & White
-val FindItEmerald = Color(0xFF0D7A4B)
-val FindItEmeraldDark = Color(0xFF085C37)
-val FindItEmeraldDeep = Color(0xFF053D24)
-val FindItEmeraldLight = Color(0xFF4ADE80)
-val FindItMintSurface = Color(0xFFF3F8F5)
-val FindItMintContainer = Color(0xFFD9F2E4)
-val FindItMintSoft = Color(0xFFEAF6EF)
-val FindItWhite = Color(0xFFFFFFFF)
-val FindItOutline = Color(0xFFD0E2D7)
-val FindItOutlineVariant = Color(0xFFE4EFE8)
+// Findzo Luxury Brand Palette — Midnight Sapphire, Champagne Gold & Crisp Porcelain
+val FindzoMidnight = Color(0xFF081734)
+val FindzoMidnightElevated = Color(0xFF0F224A)
+val FindzoRoyalSapphire = Color(0xFF1D4ED8)
+val FindzoSapphireBright = Color(0xFF2563EB)
+val FindzoSapphireGlow = Color(0xFF60A5FA)
+val FindzoSapphireTint = Color(0xFFEAF1FF)
+val FindzoSapphireContainer = Color(0xFFDBEAFE)
 
-val FindItInk = Color(0xFF0E1F17)
-val FindItInkMuted = Color(0xFF496256)
+val FindzoChampagneGold = Color(0xFFE5B34A)
+val FindzoChampagneDeep = Color(0xFFB47B17)
+val FindzoChampagneSoft = Color(0xFFFEF6E4)
 
-// Semantic Stock & Status Colors
-val StockAvailableGreen = Color(0xFF15803D)
-val StockAvailableBg = Color(0xFFDCFCE7)
+val FindzoPorcelain = Color(0xFFF6F8FC)
+val FindzoSurfacePure = Color(0xFFFFFFFF)
+val FindzoSurfaceSubtle = Color(0xFFEEF2F8)
+val FindzoBorderLight = Color(0xFFE2E8F2)
+val FindzoBorderSubtle = Color(0xFFEDF1F7)
+
+val FindzoInk = Color(0xFF0B1324)
+val FindzoInkMuted = Color(0xFF52607A)
+val FindzoRose = Color(0xFFE11D48)
+val FindzoRoseSoft = Color(0xFFFFE4E9)
+
+// Legacy aliases harmonized with the new unified Midnight Sapphire & Porcelain luxury system
+val FindItEmerald = FindzoRoyalSapphire
+val FindItEmeraldDark = FindzoMidnightElevated
+val FindItEmeraldDeep = FindzoMidnight
+val FindItEmeraldLight = FindzoSapphireGlow
+val FindItMintSurface = FindzoPorcelain
+val FindItMintContainer = FindzoSapphireContainer
+val FindItMintSoft = FindzoSurfaceSubtle
+val FindItWhite = FindzoSurfacePure
+val FindItOutline = FindzoBorderLight
+val FindItOutlineVariant = FindzoBorderSubtle
+
+val FindItInk = FindzoInk
+val FindItInkMuted = FindzoInkMuted
+
+// Semantic Stock & Status Colors (Refined high-contrast jewel tones)
+val StockAvailableGreen = Color(0xFF0F766E)
+val StockAvailableBg = Color(0xFFCCFBF1)
 val StockLowAmber = Color(0xFFB45309)
 val StockLowBg = Color(0xFFFEF3C7)
-val StockOutRed = Color(0xFFB91C1C)
-val StockOutBg = Color(0xFFFEE2E2)
+val StockOutRed = Color(0xFFBE123C)
+val StockOutBg = Color(0xFFFFE4E6)
 val StockUnconfirmedSlate = Color(0xFF475569)
 val StockUnconfirmedBg = Color(0xFFE2E8F0)
 
-val FeaturedGold = Color(0xFF92400E)
+val FeaturedGold = Color(0xFF925E0A)
 val FeaturedGoldBg = Color(0xFFFEF3C7)
-val VerifiedBlue = Color(0xFF0369A1)
-val VerifiedBlueBg = Color(0xFFE0F2FE)
-val StarYellow = Color(0xFFEAB308)
+val VerifiedBlue = Color(0xFF1D4ED8)
+val VerifiedBlueBg = Color(0xFFDBEAFE)
+val StarYellow = Color(0xFFE5B34A)
 
-// Dark Theme Palette
-val DarkBackground = Color(0xFF0A1410)
-val DarkSurface = Color(0xFF111E18)
-val DarkSurfaceVariant = Color(0xFF192B23)
-val DarkPrimary = Color(0xFF4ADE80)
-val DarkOnPrimary = Color(0xFF052E16)
-val DarkPrimaryContainer = Color(0xFF0D5234)
-val DarkOnPrimaryContainer = Color(0xFFD9F2E4)
-val DarkOnSurface = Color(0xFFE8F3EC)
-val DarkOnSurfaceVariant = Color(0xFFA7BDB0)
-val DarkOutline = Color(0xFF2B4237)
+// Obsidian Dark Theme Palette
+val DarkBackground = Color(0xFF060C1A)
+val DarkSurface = Color(0xFF0D172E)
+val DarkSurfaceVariant = Color(0xFF152340)
+val DarkPrimary = Color(0xFF60A5FA)
+val DarkOnPrimary = Color(0xFF061533)
+val DarkPrimaryContainer = Color(0xFF163268)
+val DarkOnPrimaryContainer = Color(0xFFDBEAFE)
+val DarkOnSurface = Color(0xFFF1F5FB)
+val DarkOnSurfaceVariant = Color(0xFF9FB0CC)
+val DarkOutline = Color(0xFF24375B)
 
-// Findzo Home Screen Tri-Color Palette (Blue + Yellow + Red Mixture)
-val FindzoBlue = Color(0xFF1D4ED8)
-val FindzoBlueDeep = Color(0xFF1E3A8A)
-val FindzoBlueSoft = Color(0xFFDCEBFF)
-val FindzoYellow = Color(0xFFFACC15)
-val FindzoAmber = Color(0xFFF59E0B)
-val FindzoYellowSoft = Color(0xFFFFF7CC)
-val FindzoYellowInk = Color(0xFF854D0E)
-val FindzoRed = Color(0xFFDC2626)
-val FindzoCoralRed = Color(0xFFEF4444)
-val FindzoRedSoft = Color(0xFFFFE2E2)
-val FindzoWarmCanvas = Color(0xFFFFFBF4)
+// Findzo Accent Tokens (Refined Sapphire + Champagne Gold + Crimson Rose)
+val FindzoBlue = FindzoRoyalSapphire
+val FindzoBlueDeep = FindzoMidnight
+val FindzoBlueSoft = FindzoSapphireTint
+val FindzoYellow = FindzoChampagneGold
+val FindzoAmber = Color(0xFFD97706)
+val FindzoYellowSoft = FindzoChampagneSoft
+val FindzoYellowInk = Color(0xFF7C4D0B)
+val FindzoRed = FindzoRose
+val FindzoCoralRed = Color(0xFFF43F5E)
+val FindzoRedSoft = FindzoRoseSoft
+val FindzoWarmCanvas = FindzoPorcelain
 
-// Dark-mode tri-color atmospheric blend for Home Screen
-val FindzoDarkBlueTint = Color(0xFF10203E)
-val FindzoDarkYellowTint = Color(0xFF2A210E)
-val FindzoDarkRedTint = Color(0xFF2E1217)
-
+// Dark-mode luxury atmospheric tints
+val FindzoDarkBlueTint = Color(0xFF08142E)
+val FindzoDarkYellowTint = Color(0xFF151C30)
+val FindzoDarkRedTint = Color(0xFF161326)

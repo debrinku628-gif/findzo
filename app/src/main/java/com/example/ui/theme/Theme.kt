@@ -10,41 +10,48 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
 private val FindItLightColorScheme = lightColorScheme(
-    primary = FindItEmerald,
-    onPrimary = FindItWhite,
-    primaryContainer = FindItMintContainer,
-    onPrimaryContainer = FindItEmeraldDeep,
-    secondary = FindItEmeraldDark,
-    onSecondary = FindItWhite,
-    secondaryContainer = FindItMintSoft,
-    onSecondaryContainer = FindItEmeraldDeep,
-    tertiary = FeaturedGold,
-    onTertiary = FindItWhite,
-    tertiaryContainer = FeaturedGoldBg,
-    onTertiaryContainer = FeaturedGold,
-    background = FindItMintSurface,
-    onBackground = FindItInk,
-    surface = FindItWhite,
-    onSurface = FindItInk,
-    surfaceVariant = FindItMintSoft,
-    onSurfaceVariant = FindItInkMuted,
-    outline = FindItOutline,
-    outlineVariant = FindItOutlineVariant,
+    primary = FindzoRoyalSapphire,
+    onPrimary = FindzoSurfacePure,
+    primaryContainer = FindzoSapphireContainer,
+    onPrimaryContainer = FindzoMidnight,
+    secondary = FindzoMidnightElevated,
+    onSecondary = FindzoSurfacePure,
+    secondaryContainer = FindzoSurfaceSubtle,
+    onSecondaryContainer = FindzoMidnight,
+    tertiary = FindzoChampagneDeep,
+    onTertiary = FindzoSurfacePure,
+    tertiaryContainer = FindzoChampagneSoft,
+    onTertiaryContainer = FindzoYellowInk,
+    background = FindzoPorcelain,
+    onBackground = FindzoInk,
+    surface = FindzoSurfacePure,
+    onSurface = FindzoInk,
+    surfaceVariant = FindzoSurfaceSubtle,
+    onSurfaceVariant = FindzoInkMuted,
+    outline = FindzoBorderLight,
+    outlineVariant = FindzoBorderSubtle,
     error = StockOutRed,
-    onError = FindItWhite,
+    onError = FindzoSurfacePure,
     errorContainer = StockOutBg,
     onErrorContainer = StockOutRed
 )
+
+private val ColorTokensDarkGoldContainer = androidx.compose.ui.graphics.Color(0xFF2B2210)
+private val ColorTokensDarkErrorContainer = androidx.compose.ui.graphics.Color(0xFF3B1220)
 
 private val FindItDarkColorScheme = darkColorScheme(
     primary = DarkPrimary,
     onPrimary = DarkOnPrimary,
     primaryContainer = DarkPrimaryContainer,
     onPrimaryContainer = DarkOnPrimaryContainer,
-    secondary = FindItEmeraldLight,
-    onSecondary = DarkOnPrimary,
+    secondary = FindzoChampagneGold,
+    onSecondary = FindzoMidnight,
     secondaryContainer = DarkSurfaceVariant,
     onSecondaryContainer = DarkOnPrimaryContainer,
+    tertiary = FindzoChampagneGold,
+    onTertiary = FindzoMidnight,
+    tertiaryContainer = ColorTokensDarkGoldContainer,
+    onTertiaryContainer = FindzoChampagneGold,
     background = DarkBackground,
     onBackground = DarkOnSurface,
     surface = DarkSurface,
@@ -53,17 +60,17 @@ private val FindItDarkColorScheme = darkColorScheme(
     onSurfaceVariant = DarkOnSurfaceVariant,
     outline = DarkOutline,
     outlineVariant = DarkSurfaceVariant,
-    error = StockOutRed,
-    onError = FindItWhite,
-    errorContainer = StockOutBg,
-    onErrorContainer = StockOutRed
+    error = FindzoCoralRed,
+    onError = FindzoSurfacePure,
+    errorContainer = ColorTokensDarkErrorContainer,
+    onErrorContainer = FindzoRoseSoft
 )
 
 val FindItShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(30.dp)
 )
 
 @Composable

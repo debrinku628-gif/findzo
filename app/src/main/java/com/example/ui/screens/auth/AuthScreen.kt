@@ -1,9 +1,12 @@
 package com.example.ui.screens.auth
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,16 +67,24 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
-import com.example.data.auth.attemptAutoSignIn
 import com.example.data.auth.onGoogleSignInClicked
 import com.example.data.model.AppMode
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import com.example.ui.components.AnimatedSectionEntrance
+import com.example.ui.components.FindzoBrandLogoBadge
+import com.example.ui.components.premiumClickable
+import com.example.ui.components.premiumShimmerSweep
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.LanguageSelectorSheet
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.FindzoBlue
 import com.example.ui.theme.FindzoBlueSoft
-import com.example.ui.theme.FindzoRedSoft
-import com.example.ui.theme.FindzoYellowSoft
+import com.example.ui.theme.FindzoChampagneGold
+import com.example.ui.theme.FindzoMidnight
+import com.example.ui.theme.FindzoMidnightElevated
+import com.example.ui.theme.FindzoSapphireGlow
 
 @Composable
 fun AuthScreen(
@@ -81,7 +92,8 @@ fun AuthScreen(
     onSelectRole: (AppMode) -> Unit,
     selectedLanguage: AppLanguage,
     onSelectLanguage: (AppLanguage) -> Unit,
-    onAuthSuccess: () -> Unit
+    onSignInStarted: (AppMode) -> Unit = {},
+    onAuthSuccess: (AppMode) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -92,29 +104,47 @@ fun AuthScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showLanguageSheet by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = {},
-            scope = scope
-        )
-    }
+    val isDark = isSystemInDarkTheme()
+    val canvasBackground = MaterialTheme.colorScheme.background
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(
-                        FindzoBlueSoft,
-                        FindzoYellowSoft.copy(alpha = 0.7f),
-                        FindzoRedSoft.copy(alpha = 0.45f),
-                        MaterialTheme.colorScheme.surface
+                    colorStops = arrayOf(
+                        0.0f to if (isDark) FindzoMidnight else FindzoBlueSoft,
+                        0.32f to canvasBackground,
+                        1.0f to canvasBackground
                     )
                 )
             )
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            FindzoSapphireGlow.copy(alpha = if (isDark) 0.16f else 0.14f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.15f, size.height * 0.08f),
+                        radius = size.width * 0.65f
+                    ),
+                    radius = size.width * 0.65f,
+                    center = Offset(size.width * 0.15f, size.height * 0.08f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            FindzoChampagneGold.copy(alpha = if (isDark) 0.10f else 0.14f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.88f, size.height * 0.18f),
+                        radius = size.width * 0.55f
+                    ),
+                    radius = size.width * 0.55f,
+                    center = Offset(size.width * 0.88f, size.height * 0.18f)
+                )
+            }
             .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
@@ -123,102 +153,109 @@ fun AuthScreen(
                 .fillMaxSize()
                 .widthIn(max = 560.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 16.dp),
+                .padding(horizontal = 22.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Top Bar: Brand Lockup + Language Selector Pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            // Top Bar: Luxury Brand Lockup + Language Selector Pill
+            AnimatedSectionEntrance(delayMillis = 0) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(FindzoBlue),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.LocationOn,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = strings.tagline,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = FindzoBlue,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-
-                Surface(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { showLanguageSheet = true }
-                        .testTag("auth_language_selector_button"),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, FindzoBlue.copy(alpha = 0.3f)),
-                    shadowElevation = 1.dp
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Language,
-                            contentDescription = strings.languageLabel,
-                            tint = FindzoBlue,
-                            modifier = Modifier.size(18.dp)
+                        FindzoBrandLogoBadge(
+                            size = 50.dp,
+                            cornerRadius = 15.dp,
+                            showSpecularSheen = true
                         )
-                        Text(
-                            text = selectedLanguage.nativeName,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Icon(
-                            imageVector = Icons.Filled.KeyboardArrowDown,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Column {
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = strings.tagline,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .premiumClickable(onClick = { showLanguageSheet = true })
+                            .testTag("auth_language_selector_button"),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        shadowElevation = 2.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Language,
+                                contentDescription = strings.languageLabel,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = selectedLanguage.nativeName,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }
 
-            // Hero Artwork Card
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(176.dp),
-                shape = RoundedCornerShape(24.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_hero_local_market_1797487349896),
-                    contentDescription = "Local neighborhood shops on Findzo",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
+            // Hero Artwork Card with subtle luxury specular sheen
+            AnimatedSectionEntrance(delayMillis = 70) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(178.dp),
+                    shape = RoundedCornerShape(26.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                    border = BorderStroke(1.dp, FindzoChampagneGold.copy(alpha = 0.35f))
+                ) {
+                    Box(modifier = Modifier.fillMaxSize().premiumShimmerSweep(alpha = 0.08f, durationMillis = 4200)) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_hero_local_market_1797487349896),
+                            contentDescription = "Local neighborhood shops on Findzo",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, FindzoMidnight.copy(alpha = 0.42f))
+                                    )
+                                )
+                        )
+                    }
+                }
             }
 
             // Value Proposition
@@ -283,7 +320,7 @@ fun AuthScreen(
                     }
 
                     Text(
-                        text = strings.roleLockedNotice,
+                        text = "Choose Customer to browse nearby shops or Shopkeeper to list your store items. Your login stays saved automatically.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -334,12 +371,13 @@ fun AuthScreen(
                 onClick = {
                     errorMessage = null
                     isLoading = true
+                    onSignInStarted(selectedRole)
                     onGoogleSignInClicked(
                         context = context,
                         credentialManager = credentialManager,
                         onAuthSuccess = {
                             isLoading = false
-                            onAuthSuccess()
+                            onAuthSuccess(selectedRole)
                         },
                         onAuthError = { msg ->
                             isLoading = false
@@ -407,17 +445,28 @@ private fun RoleSelectionTile(
     testTag: String,
     modifier: Modifier = Modifier
 ) {
+    val tileBg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        animationSpec = tween(220),
+        label = "role_tile_bg"
+    )
+    val tileBorder by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        animationSpec = tween(220),
+        label = "role_tile_border"
+    )
+
     Surface(
         modifier = modifier
             .heightIn(min = 104.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .clip(RoundedCornerShape(18.dp))
+            .premiumClickable(onClick = onClick)
             .testTag(testTag),
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) FindzoBlueSoft else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        shape = RoundedCornerShape(18.dp),
+        color = tileBg,
         border = BorderStroke(
             width = if (selected) 2.dp else 1.dp,
-            color = if (selected) FindzoBlue else MaterialTheme.colorScheme.outlineVariant
+            color = tileBorder
         )
     ) {
         Column(
@@ -432,14 +481,14 @@ private fun RoleSelectionTile(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (selected) FindzoBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(22.dp)
                 )
                 if (selected) {
                     Icon(
                         imageVector = Icons.Filled.CheckCircle,
                         contentDescription = "Selected",
-                        tint = FindzoBlue,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
                     )
                 }

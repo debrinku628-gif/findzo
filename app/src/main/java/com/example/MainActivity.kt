@@ -4,8 +4,16 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,10 +30,12 @@ import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -52,10 +62,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.auth.SessionPrefs
 import com.example.data.auth.authStateFlow
 import com.example.data.auth.signOutFromFindIt
 import com.example.data.model.AppMode
 import com.example.data.model.DEFAULT_RETAIL_CATEGORIES
+import com.example.data.model.OwnerAdminPolicy
 import com.example.data.model.Product
 import com.example.data.model.ReportTargetType
 import com.example.data.model.ReservationStatus
@@ -63,6 +75,7 @@ import com.example.data.model.Shop
 import com.example.data.model.UserProfile
 import com.example.data.repository.FindItRepository
 import com.example.data.util.SearchAndGeoUtils
+import com.example.ui.screens.admin.AdminPanelScreen
 import com.example.ui.screens.auth.AuthScreen
 import com.example.ui.screens.customer.CustomerHomeScreen
 import com.example.ui.screens.customer.CustomerReservationsScreen
@@ -112,7 +125,8 @@ private fun FindItRoot() {
     val user = currentUser
 
     var selectedLanguage by remember { mutableStateOf(LanguagePrefs.load(context)) }
-    var selectedAuthRole by remember { mutableStateOf(AppMode.CUSTOMER) }
+    var selectedAuthRole by remember { mutableStateOf(SessionPrefs.loadPendingAuthRole(context)) }
+    var explicitAuthRole by remember { mutableStateOf<AppMode?>(null) }
 
     val updateLocalLanguage: (AppLanguage) -> Unit = { lang ->
         selectedLanguage = lang
@@ -126,19 +140,42 @@ private fun FindItRoot() {
         if (user == null) {
             AuthScreen(
                 selectedRole = selectedAuthRole,
-                onSelectRole = { selectedAuthRole = it },
+                onSelectRole = { role ->
+                    selectedAuthRole = role
+                    SessionPrefs.savePendingAuthRole(context, role)
+                },
                 selectedLanguage = selectedLanguage,
                 onSelectLanguage = updateLocalLanguage,
-                onAuthSuccess = {}
+                onSignInStarted = { chosenRole ->
+                    selectedAuthRole = chosenRole
+                    explicitAuthRole = chosenRole
+                    SessionPrefs.savePendingAuthRole(context, chosenRole)
+                    SessionPrefs.setExplicitlySignedOut(context, false)
+                },
+                onAuthSuccess = { chosenRole ->
+                    selectedAuthRole = chosenRole
+                    explicitAuthRole = chosenRole
+                    SessionPrefs.savePendingAuthRole(context, chosenRole)
+                    SessionPrefs.setExplicitlySignedOut(context, false)
+                }
             )
         } else {
+            LaunchedEffect(user.uid) {
+                SessionPrefs.saveSignedInUser(context, user.uid, user.email)
+            }
             key(user.uid) {
                 FindItAuthenticatedShell(
                     currentUser = user,
-                    initialRequestedRole = selectedAuthRole,
+                    initialRequestedRole = SessionPrefs.loadActiveMode(context, user.uid) ?: selectedAuthRole,
+                    explicitAuthRole = explicitAuthRole,
                     selectedLanguage = selectedLanguage,
                     onLocalLanguageSync = updateLocalLanguage,
-                    onPreselectAuthRoleOnSignOut = { nextRole -> selectedAuthRole = nextRole }
+                    onPreselectAuthRoleOnSignOut = { nextRole ->
+                        selectedAuthRole = nextRole
+                        explicitAuthRole = null
+                        SessionPrefs.savePendingAuthRole(context, nextRole)
+                        SessionPrefs.setExplicitlySignedOut(context, true)
+                    }
                 )
             }
         }
@@ -166,12 +203,14 @@ private sealed interface SubScreen {
     data class ShopDetail(val shopId: String) : SubScreen
     data object Notifications : SubScreen
     data class ProductEditor(val product: Product?) : SubScreen
+    data object AdminPanel : SubScreen
 }
 
 @Composable
 private fun FindItAuthenticatedShell(
     currentUser: FirebaseUser,
     initialRequestedRole: AppMode,
+    explicitAuthRole: AppMode?,
     selectedLanguage: AppLanguage,
     onLocalLanguageSync: (AppLanguage) -> Unit,
     onPreselectAuthRoleOnSignOut: (AppMode) -> Unit
@@ -181,26 +220,37 @@ private fun FindItAuthenticatedShell(
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val strings = LocalAppStrings.current
 
+    val resolvedOwnerEmail = remember(currentUser.email, currentUser.providerData) {
+        currentUser.email?.takeIf { it.isNotBlank() }
+            ?: currentUser.providerData.firstOrNull { !it.email.isNullOrBlank() }?.email
+    }
+    val isOwnerAdmin = remember(resolvedOwnerEmail, currentUser.isEmailVerified) {
+        OwnerAdminPolicy.isOwnerAdmin(resolvedOwnerEmail, currentUser.isEmailVerified)
+    }
+
     val viewModel: FindItViewModel = viewModel(
-        key = currentUser.uid,
+        key = "${currentUser.uid}_${isOwnerAdmin}_${explicitAuthRole?.name ?: "restored"}",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
                 FindItViewModel(
+                    appContext = app.applicationContext,
                     repository = FindItRepository(db),
                     currentUserId = currentUser.uid,
                     initialDisplayName = currentUser.displayName ?: "Findzo Shopper",
                     initialPhotoUrl = currentUser.photoUrl?.toString(),
                     initialMode = initialRequestedRole,
-                    initialLanguageCode = selectedLanguage.code
+                    explicitAuthRole = explicitAuthRole,
+                    initialLanguageCode = selectedLanguage.code,
+                    isOwnerAdmin = isOwnerAdmin
                 )
             }
         }
     )
 
-    val profileState by viewModel.userProfileState.collectAsStateWithLifecycle()
+    val profile by viewModel.resolvedProfile.collectAsStateWithLifecycle()
     val categoriesState by viewModel.categoriesState.collectAsStateWithLifecycle()
     val enrichedShops by viewModel.enrichedShops.collectAsStateWithLifecycle()
     val myShopsState by viewModel.myShopsState.collectAsStateWithLifecycle()
@@ -217,8 +267,6 @@ private fun FindItAuthenticatedShell(
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val isCatalogLoading by viewModel.isCatalogLoading.collectAsStateWithLifecycle()
 
-    val profile = (profileState as? LoadableState.Success)?.data
-        ?: UserProfile(id = currentUser.uid, userId = currentUser.uid, displayName = currentUser.displayName ?: "Findzo Shopper")
     val categories = (categoriesState as? LoadableState.Success)?.data.orEmpty()
     val myShops = (myShopsState as? LoadableState.Success)?.data.orEmpty()
     val allProducts = (activeProductsState as? LoadableState.Success)?.data.orEmpty()
@@ -287,11 +335,14 @@ private fun FindItAuthenticatedShell(
                 categories = categories,
                 isBusy = isBusy,
                 onBack = { subScreen = SubScreen.None },
-                onSave = { existingId, shop, catId, name, brand, model, alts, desc, price, qty, status, staleHrs, imgs, source ->
+                onSave = { existingId, shop, catId, name, brand, model, alts, desc, price, qty, status, staleHrs, imgs, source, addAnother, onSavedCallback ->
                     viewModel.saveProduct(
                         existingId, shop, catId, name, brand, model, alts, desc, price, qty, status, staleHrs, imgs, source
                     ) {
-                        subScreen = SubScreen.None
+                        onSavedCallback()
+                        if (!addAnother) {
+                            subScreen = SubScreen.None
+                        }
                     }
                 }
             )
@@ -354,6 +405,48 @@ private fun FindItAuthenticatedShell(
                 subScreen = SubScreen.None
             }
         }
+        is SubScreen.AdminPanel -> {
+            if (isOwnerAdmin) {
+                val adminShopsState by viewModel.adminAllShopsState.collectAsStateWithLifecycle()
+                val adminCategoriesState by viewModel.adminAllCategoriesState.collectAsStateWithLifecycle()
+                val adminProductsState by viewModel.adminAllProductsState.collectAsStateWithLifecycle()
+                val adminReservationsState by viewModel.adminAllReservationsState.collectAsStateWithLifecycle()
+                val adminReviewsState by viewModel.adminAllReviewsState.collectAsStateWithLifecycle()
+                val adminReportsState by viewModel.adminAllReportsState.collectAsStateWithLifecycle()
+                val adminUsersState by viewModel.adminAllUsersState.collectAsStateWithLifecycle()
+
+                AdminPanelScreen(
+                    ownerEmail = currentUser.email.orEmpty(),
+                    shops = (adminShopsState as? LoadableState.Success)?.data.orEmpty(),
+                    categories = (adminCategoriesState as? LoadableState.Success)?.data.orEmpty(),
+                    products = (adminProductsState as? LoadableState.Success)?.data.orEmpty(),
+                    reservations = (adminReservationsState as? LoadableState.Success)?.data.orEmpty(),
+                    reviews = (adminReviewsState as? LoadableState.Success)?.data.orEmpty(),
+                    reports = (adminReportsState as? LoadableState.Success)?.data.orEmpty(),
+                    users = (adminUsersState as? LoadableState.Success)?.data.orEmpty(),
+                    isBusy = isBusy,
+                    snackbarHostState = snackbarHostState,
+                    onBack = { subScreen = SubScreen.None },
+                    onSetShopVerification = viewModel::adminSetShopVerification,
+                    onToggleShopFeatured = viewModel::adminToggleShopFeatured,
+                    onToggleShopActive = viewModel::adminToggleShopActive,
+                    onDeleteShop = viewModel::adminDeleteShop,
+                    onCreateCategory = viewModel::adminCreateCategory,
+                    onToggleCategoryActive = viewModel::adminToggleCategoryActive,
+                    onDeleteCategory = viewModel::adminDeleteCategory,
+                    onUpdateReportStatus = viewModel::adminUpdateReportStatus,
+                    onDeleteReport = viewModel::adminDeleteReport,
+                    onToggleReviewActive = viewModel::adminToggleReviewActive,
+                    onDeleteReview = viewModel::adminDeleteReview,
+                    onToggleProductActive = viewModel::adminToggleProductActive,
+                    onDeleteProduct = viewModel::adminDeleteProduct,
+                    onUpdateReservationStatus = viewModel::adminUpdateReservationStatus
+                )
+                return
+            } else {
+                subScreen = SubScreen.None
+            }
+        }
         SubScreen.None -> Unit
     }
 
@@ -382,36 +475,51 @@ private fun FindItAuthenticatedShell(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 if (!useNavRail) {
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                        if (!isShopkeeperMode) {
-                            CustomerTab.entries.forEach { tab ->
-                                val label = customerTabLabel(tab)
-                                NavigationBarItem(
-                                    selected = customerTab == tab,
-                                    onClick = { customerTab = tab },
-                                    modifier = Modifier.testTag("nav_customer_${tab.name.lowercase()}"),
-                                    icon = { Icon(tab.icon, contentDescription = label) },
-                                    label = { Text(label, maxLines = 1) }
-                                )
-                            }
-                        } else {
-                            ShopkeeperTab.entries.forEach { tab ->
-                                val label = shopkeeperTabLabel(tab)
-                                NavigationBarItem(
-                                    selected = shopkeeperTab == tab,
-                                    onClick = { shopkeeperTab = tab },
-                                    modifier = Modifier.testTag("nav_shopkeeper_${tab.name.lowercase()}"),
-                                    icon = {
-                                        if (tab == ShopkeeperTab.REQUESTS && pendingShopRequests > 0) {
-                                            BadgedBox(badge = { Badge { Text(pendingShopRequests.toString()) } }) {
+                    Column {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp
+                        ) {
+                            val navItemColors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (!isShopkeeperMode) {
+                                CustomerTab.entries.forEach { tab ->
+                                    val label = customerTabLabel(tab)
+                                    NavigationBarItem(
+                                        selected = customerTab == tab,
+                                        onClick = { customerTab = tab },
+                                        colors = navItemColors,
+                                        modifier = Modifier.testTag("nav_customer_${tab.name.lowercase()}"),
+                                        icon = { Icon(tab.icon, contentDescription = label) },
+                                        label = { Text(label, maxLines = 1) }
+                                    )
+                                }
+                            } else {
+                                ShopkeeperTab.entries.forEach { tab ->
+                                    val label = shopkeeperTabLabel(tab)
+                                    NavigationBarItem(
+                                        selected = shopkeeperTab == tab,
+                                        onClick = { shopkeeperTab = tab },
+                                        colors = navItemColors,
+                                        modifier = Modifier.testTag("nav_shopkeeper_${tab.name.lowercase()}"),
+                                        icon = {
+                                            if (tab == ShopkeeperTab.REQUESTS && pendingShopRequests > 0) {
+                                                BadgedBox(badge = { Badge { Text(pendingShopRequests.toString()) } }) {
+                                                    Icon(tab.icon, contentDescription = label)
+                                                }
+                                            } else {
                                                 Icon(tab.icon, contentDescription = label)
                                             }
-                                        } else {
-                                            Icon(tab.icon, contentDescription = label)
-                                        }
-                                    },
-                                    label = { Text(label, maxLines = 1) }
-                                )
+                                        },
+                                        label = { Text(label, maxLines = 1) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -451,129 +559,160 @@ private fun FindItAuthenticatedShell(
 
                 Box(modifier = Modifier.weight(1f)) {
                     if (!isShopkeeperMode) {
-                        when (customerTab) {
-                            CustomerTab.HOME -> CustomerHomeScreen(
-                                profile = profile,
-                                categories = categories,
-                                shops = enrichedShops,
-                                filteredProducts = filteredProducts,
-                                allProducts = allProducts,
-                                wishlistIds = wishlistIds,
-                                unreadNotificationCount = unreadNotifCount,
-                                filters = filters,
-                                isBusy = isBusy,
-                                isCatalogLoading = isCatalogLoading,
-                                onSearchChange = viewModel::updateSearchQuery,
-                                onCommitSearch = viewModel::commitSearchToHistory,
-                                onCategorySelect = viewModel::selectCategoryFilter,
-                                onUpdateFilters = viewModel::updateFilters,
-                                onClearFilters = viewModel::clearAllFilters,
-                                onLocationUpdate = viewModel::updateLocation,
-                                onProductClick = { subScreen = SubScreen.ProductDetail(it.product.id) },
-                                onShopClick = { subScreen = SubScreen.ShopDetail(it.shop.id) },
-                                onToggleWishlist = viewModel::toggleWishlist,
-                                onOpenNotifications = { subScreen = SubScreen.Notifications },
-                                onOpenLanguageSelector = { showLanguageSheet = true },
-                                onSeedStarterData = viewModel::seedStarterData,
-                                onSignOutToRegisterShop = {
-                                    onPreselectAuthRoleOnSignOut(AppMode.SHOPKEEPER)
-                                    signOutFromFindIt(credentialManager, scope)
-                                }
-                            )
-                            CustomerTab.SHOPS -> NearbyShopsScreen(
-                                profile = profile,
-                                categories = categories,
-                                shops = enrichedShops,
-                                onShopClick = { subScreen = SubScreen.ShopDetail(it.shop.id) }
-                            )
-                            CustomerTab.SAVED -> {
-                                val savedProducts = remember(allProducts, enrichedShops, wishlistIds, profile) {
-                                    val shopsById = enrichedShops.associate { it.shop.id to it }
-                                    allProducts.filter { it.id in wishlistIds }.map { p ->
-                                        val s = shopsById[p.shopId]
-                                        ProductWithDistance(p, s?.shop, s?.distanceKm ?: 0.0, p.effectiveStockStatus())
-                                    }
-                                }
-                                SavedProductsScreen(
-                                    savedProducts = savedProducts,
-                                    onProductClick = { subScreen = SubScreen.ProductDetail(it.product.id) },
-                                    onRemoveWishlist = viewModel::toggleWishlist
-                                )
-                            }
-                            CustomerTab.PICKUPS -> CustomerReservationsScreen(
-                                reservations = customerReservations,
-                                onCancelReservation = { res ->
-                                    viewModel.updateReservation(res, ReservationStatus.CANCELLED, "Cancelled by customer")
-                                }
-                            )
-                            CustomerTab.PROFILE -> ProfileAndSettingsScreen(
-                                profile = profile,
-                                userEmail = currentUser.email,
-                                currentLanguage = selectedLanguage,
-                                savedCount = wishlist.size,
-                                reservationCount = customerReservations.size,
-                                myReviews = allReviews.filter { it.customerId == currentUser.uid },
-                                isBusy = isBusy,
-                                onSaveProfile = viewModel::saveProfileDetails,
-                                onSelectLanguage = handleSelectLanguage,
-                                onSeedStarterData = viewModel::seedStarterData,
-                                onSignOut = {
-                                    onPreselectAuthRoleOnSignOut(AppMode.CUSTOMER)
-                                    signOutFromFindIt(credentialManager, scope)
-                                },
-                                onSignOutForShopkeeper = {
-                                    onPreselectAuthRoleOnSignOut(AppMode.SHOPKEEPER)
-                                    signOutFromFindIt(credentialManager, scope)
-                                }
-                            )
-                        }
-                    } else {
-                        when (shopkeeperTab) {
-                            ShopkeeperTab.DASHBOARD -> {
-                                val myShopIds = remember(myShops) { myShops.map { it.id }.toSet() }
-                                ShopkeeperDashboardScreen(
-                                    myShops = myShops,
-                                    myProducts = myProducts,
-                                    incomingReservations = shopkeeperReservations,
-                                    shopReviews = allReviews.filter { it.shopId in myShopIds },
+                        AnimatedContent(
+                            targetState = customerTab,
+                            transitionSpec = {
+                                (fadeIn(tween(210, easing = FastOutSlowInEasing)) +
+                                    scaleIn(initialScale = 0.985f, animationSpec = tween(210, easing = FastOutSlowInEasing)))
+                                    .togetherWith(fadeOut(tween(140)))
+                            },
+                            label = "customer_tab_transition"
+                        ) { activeTab ->
+                            when (activeTab) {
+                                CustomerTab.HOME -> CustomerHomeScreen(
+                                    profile = profile,
+                                    categories = categories,
+                                    shops = enrichedShops,
+                                    filteredProducts = filteredProducts,
+                                    allProducts = allProducts,
+                                    wishlistIds = wishlistIds,
                                     unreadNotificationCount = unreadNotifCount,
-                                    onAddProductClick = { subScreen = SubScreen.ProductEditor(null) },
-                                    onManageShopClick = { shopkeeperTab = ShopkeeperTab.MY_SHOP },
-                                    onOpenRequestsTab = { shopkeeperTab = ShopkeeperTab.REQUESTS },
+                                    filters = filters,
+                                    isBusy = isBusy,
+                                    isCatalogLoading = isCatalogLoading,
+                                    onSearchChange = viewModel::updateSearchQuery,
+                                    onCommitSearch = viewModel::commitSearchToHistory,
+                                    onCategorySelect = viewModel::selectCategoryFilter,
+                                    onUpdateFilters = viewModel::updateFilters,
+                                    onClearFilters = viewModel::clearAllFilters,
+                                    onLocationUpdate = { label, lat, lon ->
+                                        viewModel.updateLocation(label, lat, lon, silent = false)
+                                    },
+                                    onSilentLocationUpdate = { label, lat, lon ->
+                                        viewModel.updateLocation(label, lat, lon, silent = true)
+                                    },
+                                    onProductClick = { subScreen = SubScreen.ProductDetail(it.product.id) },
+                                    onShopClick = { subScreen = SubScreen.ShopDetail(it.shop.id) },
+                                    onToggleWishlist = viewModel::toggleWishlist,
                                     onOpenNotifications = { subScreen = SubScreen.Notifications },
                                     onOpenLanguageSelector = { showLanguageSheet = true },
+                                    onSeedStarterData = viewModel::seedStarterData
+                                )
+                                CustomerTab.SHOPS -> NearbyShopsScreen(
+                                    profile = profile,
+                                    categories = categories,
+                                    shops = enrichedShops,
+                                    onLocationUpdate = { label, lat, lon ->
+                                        viewModel.updateLocation(label, lat, lon, silent = false)
+                                    },
+                                    onShopClick = { subScreen = SubScreen.ShopDetail(it.shop.id) }
+                                )
+                                CustomerTab.SAVED -> {
+                                    val savedProducts = remember(allProducts, enrichedShops, wishlistIds, profile) {
+                                        val shopsById = enrichedShops.associate { it.shop.id to it }
+                                        allProducts.filter { it.id in wishlistIds }.map { p ->
+                                            val s = shopsById[p.shopId]
+                                            ProductWithDistance(p, s?.shop, s?.distanceKm ?: 0.0, p.effectiveStockStatus())
+                                        }
+                                    }
+                                    SavedProductsScreen(
+                                        savedProducts = savedProducts,
+                                        onProductClick = { subScreen = SubScreen.ProductDetail(it.product.id) },
+                                        onRemoveWishlist = viewModel::toggleWishlist
+                                    )
+                                }
+                                CustomerTab.PICKUPS -> CustomerReservationsScreen(
+                                    reservations = customerReservations,
+                                    onCancelReservation = { res ->
+                                        viewModel.updateReservation(res, ReservationStatus.CANCELLED, "Cancelled by customer")
+                                    }
+                                )
+                                CustomerTab.PROFILE -> ProfileAndSettingsScreen(
+                                    profile = profile,
+                                    userEmail = currentUser.email,
+                                    currentLanguage = selectedLanguage,
+                                    savedCount = wishlist.size,
+                                    reservationCount = customerReservations.size,
+                                    myReviews = allReviews.filter { it.customerId == currentUser.uid },
+                                    isBusy = isBusy,
+                                    onSaveProfile = viewModel::saveProfileDetails,
+                                    onSelectLanguage = handleSelectLanguage,
+                                    onSeedStarterData = viewModel::seedStarterData,
                                     onSignOut = {
                                         onPreselectAuthRoleOnSignOut(AppMode.CUSTOMER)
                                         signOutFromFindIt(credentialManager, scope)
                                     },
-                                    onReplyToReview = viewModel::replyToReview
+                                    isOwnerAdmin = isOwnerAdmin,
+                                    onOpenAdminPanel = {
+                                        if (isOwnerAdmin) subScreen = SubScreen.AdminPanel
+                                    },
+                                    onUpdateProfilePhoto = viewModel::updateProfilePhoto,
+                                    onRemoveProfilePhoto = viewModel::removeProfilePhoto
                                 )
                             }
-                            ShopkeeperTab.PRODUCTS -> ShopkeeperInventoryScreen(
-                                myShops = myShops,
-                                myProducts = myProducts,
-                                onAddProduct = { subScreen = SubScreen.ProductEditor(null) },
-                                onEditProduct = { product -> subScreen = SubScreen.ProductEditor(product) },
-                                onQuickStockUpdate = viewModel::quickUpdateStock,
-                                onDeleteProduct = viewModel::deleteProduct
-                            )
-                            ShopkeeperTab.REQUESTS -> ShopkeeperReservationsScreen(
-                                reservations = shopkeeperReservations,
-                                isBusy = isBusy,
-                                onUpdateStatus = viewModel::updateReservation
-                            )
-                            ShopkeeperTab.MY_SHOP -> ShopManagementScreen(
-                                profile = profile,
-                                myShop = myShops.firstOrNull(),
-                                categories = categories,
-                                isBusy = isBusy,
-                                onSaveShop = { existingId, ownerName, ownerPhone, shopName, catId, addr, lat, lon, hrs, phone, email, photo, googleListed, googleUrl ->
-                                    viewModel.registerOrUpdateShop(
-                                        existingId, ownerName, ownerPhone, shopName, catId, addr, lat, lon,
-                                        hrs, phone, email, photo, googleListed, googleUrl
+                        }
+                    } else {
+                        AnimatedContent(
+                            targetState = shopkeeperTab,
+                            transitionSpec = {
+                                (fadeIn(tween(210, easing = FastOutSlowInEasing)) +
+                                    scaleIn(initialScale = 0.985f, animationSpec = tween(210, easing = FastOutSlowInEasing)))
+                                    .togetherWith(fadeOut(tween(140)))
+                            },
+                            label = "shopkeeper_tab_transition"
+                        ) { activeTab ->
+                            when (activeTab) {
+                                ShopkeeperTab.DASHBOARD -> {
+                                    val myShopIds = remember(myShops) { myShops.map { it.id }.toSet() }
+                                    ShopkeeperDashboardScreen(
+                                        myShops = myShops,
+                                        myProducts = myProducts,
+                                        incomingReservations = shopkeeperReservations,
+                                        shopReviews = allReviews.filter { it.shopId in myShopIds },
+                                        unreadNotificationCount = unreadNotifCount,
+                                        onAddProductClick = { subScreen = SubScreen.ProductEditor(null) },
+                                        onManageShopClick = { shopkeeperTab = ShopkeeperTab.MY_SHOP },
+                                        onOpenRequestsTab = { shopkeeperTab = ShopkeeperTab.REQUESTS },
+                                        onOpenNotifications = { subScreen = SubScreen.Notifications },
+                                        onOpenLanguageSelector = { showLanguageSheet = true },
+                                        onSignOut = {
+                                            onPreselectAuthRoleOnSignOut(AppMode.SHOPKEEPER)
+                                            signOutFromFindIt(credentialManager, scope)
+                                        },
+                                        onReplyToReview = viewModel::replyToReview,
+                                        isOwnerAdmin = isOwnerAdmin,
+                                        onOpenAdminPanel = {
+                                            if (isOwnerAdmin) subScreen = SubScreen.AdminPanel
+                                        }
                                     )
                                 }
-                            )
+                                ShopkeeperTab.PRODUCTS -> ShopkeeperInventoryScreen(
+                                    myShops = myShops,
+                                    myProducts = myProducts,
+                                    categories = categories,
+                                    onAddProduct = { subScreen = SubScreen.ProductEditor(null) },
+                                    onEditProduct = { product -> subScreen = SubScreen.ProductEditor(product) },
+                                    onQuickStockUpdate = viewModel::quickUpdateStock,
+                                    onDeleteProduct = viewModel::deleteProduct
+                                )
+                                ShopkeeperTab.REQUESTS -> ShopkeeperReservationsScreen(
+                                    reservations = shopkeeperReservations,
+                                    isBusy = isBusy,
+                                    onUpdateStatus = viewModel::updateReservation
+                                )
+                                ShopkeeperTab.MY_SHOP -> ShopManagementScreen(
+                                    profile = profile,
+                                    myShop = myShops.firstOrNull(),
+                                    categories = categories,
+                                    isBusy = isBusy,
+                                    onSaveShop = { existingId, ownerName, ownerPhone, shopName, catId, addr, lat, lon, hrs, phone, email, photo, googleListed, googleUrl ->
+                                        viewModel.registerOrUpdateShop(
+                                            existingId, ownerName, ownerPhone, shopName, catId, addr, lat, lon,
+                                            hrs, phone, email, photo, googleListed, googleUrl
+                                        )
+                                    }
+                                )
+                            }
                         }
                     }
                 }

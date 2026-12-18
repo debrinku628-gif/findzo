@@ -25,7 +25,11 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && exists(/databases/$(database)/documents/admin_users/$(request.auth.uid));
+      return isSignedIn() && (
+        ('email' in request.auth.token && request.auth.token.email == 'debrinku628@gmail.com' &&
+          'email_verified' in request.auth.token && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admin_users/$(request.auth.uid))
+      );
     }
 
     function isValidTimestamp(ts) {
@@ -38,7 +42,7 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         data.phoneNumber is string && data.phoneNumber.size() <= 30 &&
-        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 2000)) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 120000)) &&
         data.activeMode in ['CUSTOMER', 'SHOPKEEPER'] &&
         (!('preferredLanguage' in data) || data.preferredLanguage in ['en', 'hi', 'bn', 'ta', 'es']) &&
         data.locationLabel is string && data.locationLabel.size() >= 1 && data.locationLabel.size() <= 120 &&
@@ -176,7 +180,7 @@ service cloud.firestore {
     // --- 1. USERS (Strictly owner-isolated PII) ---
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
-      allow list: if false;
+      allow list: if isAdmin();
 
       allow create: if isSignedIn() &&
         isValidId(userId) &&
@@ -191,9 +195,8 @@ service cloud.firestore {
         isValidUserProfile(incoming()) &&
         request.auth.uid == userId &&
         incoming().userId == existing().userId &&
-        incoming().activeMode == existing().activeMode &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phoneNumber', 'photoUrl', 'preferredLanguage', 'locationLabel', 'latitude', 'longitude', 'recentSearches', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phoneNumber', 'photoUrl', 'activeMode', 'preferredLanguage', 'locationLabel', 'latitude', 'longitude', 'recentSearches', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
     }
@@ -201,7 +204,7 @@ service cloud.firestore {
     // --- 2. CATEGORIES ---
     match /categories/{categoryId} {
       allow get: if isSignedIn() && isValidId(categoryId) && (existing().active == true || isAdmin());
-      allow list: if isSignedIn() && existing().active == true;
+      allow list: if isSignedIn() && (existing().active == true || isAdmin());
 
       allow create: if isSignedIn() &&
         isValidId(categoryId) &&
@@ -217,7 +220,7 @@ service cloud.firestore {
     // --- 3. SHOPS ---
     match /shops/{shopId} {
       allow get: if isSignedIn() && isValidId(shopId) && (existing().active == true || existing().ownerId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (existing().active == true || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() && (existing().active == true || existing().ownerId == request.auth.uid || isAdmin());
 
       allow create: if isSignedIn() &&
         isValidId(shopId) &&
@@ -258,7 +261,7 @@ service cloud.firestore {
     // --- 4. PRODUCTS ---
     match /products/{productId} {
       allow get: if isSignedIn() && isValidId(productId) && (existing().active == true || existing().shopOwnerId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (existing().active == true || existing().shopOwnerId == request.auth.uid);
+      allow list: if isSignedIn() && (existing().active == true || existing().shopOwnerId == request.auth.uid || isAdmin());
 
       allow create: if isSignedIn() &&
         isValidId(productId) &&
@@ -289,7 +292,7 @@ service cloud.firestore {
     // --- 5. RESERVATIONS ---
     match /reservations/{reservationId} {
       allow get: if isSignedIn() && isValidId(reservationId) && (existing().customerId == request.auth.uid || existing().shopOwnerId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (existing().customerId == request.auth.uid || existing().shopOwnerId == request.auth.uid);
+      allow list: if isSignedIn() && (existing().customerId == request.auth.uid || existing().shopOwnerId == request.auth.uid || isAdmin());
 
       allow create: if isSignedIn() &&
         isValidId(reservationId) &&
@@ -341,7 +344,7 @@ service cloud.firestore {
     // --- 6. REVIEWS (FindIt native reviews for non-Google-listed shops only) ---
     match /reviews/{reviewId} {
       allow get: if isSignedIn() && isValidId(reviewId) && (existing().active == true || existing().customerId == request.auth.uid || existing().shopOwnerId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (existing().active == true || existing().customerId == request.auth.uid);
+      allow list: if isSignedIn() && (existing().active == true || existing().customerId == request.auth.uid || isAdmin());
 
       allow create: if isSignedIn() &&
         isValidId(reviewId) &&

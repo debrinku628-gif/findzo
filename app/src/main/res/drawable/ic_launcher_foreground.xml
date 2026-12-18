@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/img_findit_launcher_art"
+        android:drawable="@drawable/img_findzo_luxury_logo_1797517721442"
         android:gravity="center" />
 </layer-list>

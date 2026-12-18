@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -62,6 +63,7 @@ import com.example.data.model.Category
 import com.example.data.model.DEFAULT_RETAIL_CATEGORIES
 import com.example.data.model.UserProfile
 import com.example.data.util.SearchAndGeoUtils
+import com.example.ui.components.LocationSelectorSheet
 import com.example.ui.components.RatingSourceChip
 import com.example.ui.components.ShopCard
 import com.example.ui.components.VerificationBadge
@@ -78,9 +80,11 @@ fun NearbyShopsScreen(
     profile: UserProfile,
     categories: List<Category>,
     shops: List<ShopWithDistance>,
+    onLocationUpdate: (String, Double, Double) -> Unit,
     onShopClick: (ShopWithDistance) -> Unit
 ) {
     var showMapView by remember { mutableStateOf(false) }
+    var showLocationSheet by remember { mutableStateOf(false) }
     var selectedShopId by remember(shops) { mutableStateOf(shops.firstOrNull()?.shop?.id) }
 
     val categoryNameMap = remember(categories) {
@@ -110,13 +114,43 @@ fun NearbyShopsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text("Nearby Physical Shops", style = MaterialTheme.typography.titleLarge)
                         Text(
                             text = "${shops.size} local store${if (shops.size == 1) "" else "s"} near ${profile.locationLabel}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        onClick = { showLocationSheet = true },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("nearby_gps_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MyLocation,
+                                contentDescription = "Update GPS location",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "GPS",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
 
@@ -279,6 +313,14 @@ fun NearbyShopsScreen(
                 }
             }
         }
+    }
+
+    if (showLocationSheet) {
+        LocationSelectorSheet(
+            currentLabel = profile.locationLabel,
+            onLocationSelected = onLocationUpdate,
+            onDismiss = { showLocationSheet = false }
+        )
     }
 }
 

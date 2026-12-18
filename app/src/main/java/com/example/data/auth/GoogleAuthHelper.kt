@@ -124,12 +124,29 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val msg = e.message.orEmpty()
+            val isSystemFailure = msg.contains("reauth", ignoreCase = true) ||
+                msg.contains("16") ||
+                msg.contains("10") ||
+                msg.contains("28436") ||
+                msg.contains("blocked", ignoreCase = true) ||
+                msg.contains("developer", ignoreCase = true) ||
+                msg.contains("configuration", ignoreCase = true) ||
+                msg.contains("whitelist", ignoreCase = true)
+            if (isSystemFailure) {
+                onAuthError("Google Sign-In blocked by Google Play Services ($msg). Ensure this APK uses the registered Firebase signing key and your Google account is allowed on the OAuth consent screen.")
+            } else {
+                onAuthCancelled()
+            }
+        } catch (e: androidx.credentials.exceptions.GetCredentialException) {
+            Log.e("Auth", "Google Sign-In credential error [${e.type}]: ${e.errorMessage}", e)
+            val detail = e.errorMessage?.toString()?.takeIf { it.isNotBlank() } ?: e.localizedMessage ?: e.type
+            onAuthError("Google Sign-In failed: $detail")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed")
+            onAuthError("Sign-in failed: ${e.localizedMessage ?: e::class.java.simpleName}")
         }
     }
 }

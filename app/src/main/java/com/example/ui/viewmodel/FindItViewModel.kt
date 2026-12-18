@@ -1,13 +1,16 @@
 package com.example.ui.viewmodel
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.auth.SessionPrefs
 import com.example.data.model.AppMode
 import com.example.data.model.Category
 import com.example.data.model.NotificationItem
 import com.example.data.model.PhotoSource
 import com.example.data.model.Product
+import com.example.data.model.ReportItem
 import com.example.data.model.ReportTargetType
 import com.example.data.model.Reservation
 import com.example.data.model.ReservationStatus
@@ -15,9 +18,11 @@ import com.example.data.model.Review
 import com.example.data.model.Shop
 import com.example.data.model.StockStatus
 import com.example.data.model.UserProfile
+import com.example.data.model.VerificationStatus
 import com.example.data.model.WishlistItem
 import com.example.data.repository.FindItRepository
 import com.example.data.repository.StarterMarketplaceSeeder
+import com.example.data.util.AreaPreset
 import com.example.data.util.SearchAndGeoUtils
 import com.example.data.util.extractFirestoreRootError
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -29,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -69,12 +75,15 @@ sealed interface LoadableState<out T> {
 }
 
 class FindItViewModel(
+    private val appContext: Context,
     private val repository: FindItRepository,
     val currentUserId: String,
-    initialDisplayName: String,
+    private val initialDisplayName: String,
     initialPhotoUrl: String?,
     initialMode: AppMode = AppMode.CUSTOMER,
-    initialLanguageCode: String = "en"
+    private val explicitAuthRole: AppMode? = null,
+    initialLanguageCode: String = "en",
+    val isOwnerAdmin: Boolean = false
 ) : ViewModel() {
 
     private val seeder = StarterMarketplaceSeeder(repository.db)
@@ -88,22 +97,27 @@ class FindItViewModel(
     private val _filterState = MutableStateFlow(SearchFilterState())
     val filterState: StateFlow<SearchFilterState> = _filterState.asStateFlow()
 
+    private val initialResolvedMode: AppMode =
+        explicitAuthRole ?: SessionPrefs.loadActiveMode(appContext, currentUserId, initialMode) ?: initialMode
+
+    private val _optimisticMode = MutableStateFlow<AppMode?>(explicitAuthRole ?: SessionPrefs.loadActiveMode(appContext, currentUserId))
+    private val _optimisticLocation = MutableStateFlow<AreaPreset?>(SessionPrefs.loadLocation(appContext, currentUserId))
+
     init {
+        SessionPrefs.saveActiveMode(appContext, currentUserId, initialResolvedMode)
         viewModelScope.launch {
+            val cachedLocation = SessionPrefs.loadLocation(appContext, currentUserId)
             repository.ensureUserProfileExists(
                 displayName = initialDisplayName,
                 photoUrl = initialPhotoUrl,
-                initialMode = initialMode,
-                initialLanguageCode = initialLanguageCode
+                initialMode = initialResolvedMode,
+                explicitRequestedMode = explicitAuthRole,
+                initialLanguageCode = initialLanguageCode,
+                initialLocation = cachedLocation
             )
                 .onSuccess { resolvedMode ->
-                    if (resolvedMode == AppMode.CUSTOMER && initialMode == AppMode.SHOPKEEPER) {
-                        _snackbarMessage.value =
-                            "This account is registered as a Customer. Sign out and use another account for Shopkeeper mode."
-                    } else if (resolvedMode == AppMode.SHOPKEEPER && initialMode == AppMode.CUSTOMER) {
-                        _snackbarMessage.value =
-                            "This account is registered as a Shopkeeper. Sign out and use another account for Customer mode."
-                    }
+                    SessionPrefs.saveActiveMode(appContext, currentUserId, resolvedMode)
+                    _optimisticMode.value = resolvedMode
                 }
                 .onFailure { err ->
                     _snackbarMessage.value = err.localizedMessage ?: "Unable to sync user profile"
@@ -161,17 +175,87 @@ class FindItViewModel(
     val notificationsState: StateFlow<LoadableState<List<NotificationItem>>> =
         repository.observeNotifications(currentUserId).toLoadableStateFlow("notifications")
 
+    // --- OWNER-ONLY ADMIN STREAMS (Never subscribed for regular customers/shopkeepers) ---
+
+    val adminAllShopsState: StateFlow<LoadableState<List<Shop>>> =
+        (if (isOwnerAdmin) repository.observeAllShopsAdmin(currentUserId) else flowOf(emptyList()))
+            .toLoadableStateFlow("admin_shops")
+
+    val adminAllCategoriesState: StateFlow<LoadableState<List<Category>>> =
+        (if (isOwnerAdmin) repository.observeAllCategoriesAdmin(currentUserId) else flowOf(emptyList()))
+            .toLoadableStateFlow("admin_categories")
+
+    val adminAllProductsState: StateFlow<LoadableState<List<Product>>> =
+        (if (isOwnerAdmin) repository.observeAllProductsAdmin(currentUserId) else flowOf(emptyList()))
+            .toLoadableStateFlow("admin_products")
+
+    val adminAllReservationsState: StateFlow<LoadableState<List<Reservation>>> =
+        (if (isOwnerAdmin) repository.observeAllReservationsAdmin(currentUserId) else flowOf(emptyList()))
+            .toLoadableStateFlow("admin_reservations")
+
+    val adminAllReviewsState: StateFlow<LoadableState<List<Review>>> =
+        (if (isOwnerAdmin) repository.observeAllReviewsAdmin(currentUserId) else flowOf(emptyList()))
+            .toLoadableStateFlow("admin_reviews")
+
+    val adminAllReportsState: StateFlow<LoadableState<List<ReportItem>>> =
+        (if (isOwnerAdmin) repository.observeAllReportsAdmin(currentUserId) else flowOf(emptyList()))
+            .toLoadableStateFlow("admin_reports")
+
+    val adminAllUsersState: StateFlow<LoadableState<List<UserProfile>>> =
+        (if (isOwnerAdmin) repository.observeAllUsersAdmin(currentUserId) else flowOf(emptyList()))
+            .toLoadableStateFlow("admin_users")
+
+    val resolvedProfile: StateFlow<UserProfile> = combine(
+        userProfileState,
+        _optimisticMode,
+        _optimisticLocation
+    ) { profileLoad, modeOverride, locOverride ->
+        val remote = (profileLoad as? LoadableState.Success)?.data
+        val base = remote ?: UserProfile(
+            id = currentUserId,
+            userId = currentUserId,
+            displayName = initialDisplayName,
+            activeMode = (modeOverride ?: initialResolvedMode).name,
+            locationLabel = locOverride?.label ?: "Central Market Area",
+            latitude = locOverride?.latitude ?: 22.5726,
+            longitude = locOverride?.longitude ?: 88.3639
+        )
+        val effectiveMode = modeOverride ?: base.mode()
+        val effectiveLoc = when {
+            locOverride != null -> locOverride
+            else -> AreaPreset(base.locationLabel, base.latitude, base.longitude)
+        }
+        if (remote != null && locOverride == null && remote.locationLabel != "Central Market Area") {
+            SessionPrefs.saveLocation(appContext, currentUserId, remote.locationLabel, remote.latitude, remote.longitude)
+        }
+        base.copy(
+            activeMode = effectiveMode.name,
+            locationLabel = effectiveLoc.label,
+            latitude = effectiveLoc.latitude,
+            longitude = effectiveLoc.longitude
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = UserProfile(
+            id = currentUserId,
+            userId = currentUserId,
+            displayName = initialDisplayName,
+            activeMode = initialResolvedMode.name,
+            locationLabel = _optimisticLocation.value?.label ?: "Central Market Area",
+            latitude = _optimisticLocation.value?.latitude ?: 22.5726,
+            longitude = _optimisticLocation.value?.longitude ?: 88.3639
+        )
+    )
+
     val userProfile: UserProfile
-        get() = (userProfileState.value as? LoadableState.Success)?.data
-            ?: UserProfile(id = currentUserId, userId = currentUserId, displayName = "Findzo User")
+        get() = resolvedProfile.value
 
     val enrichedShops: StateFlow<List<ShopWithDistance>> = combine(
-        userProfileState,
+        resolvedProfile,
         activeShopsState,
         activeProductsState
-    ) { profileLoad, shopsLoad, productsLoad ->
-        val profile = (profileLoad as? LoadableState.Success)?.data
-            ?: UserProfile(latitude = 22.5726, longitude = 88.3639)
+    ) { profile, shopsLoad, productsLoad ->
         val shops = (shopsLoad as? LoadableState.Success)?.data.orEmpty()
         val products = (productsLoad as? LoadableState.Success)?.data.orEmpty()
         val countsByShop = products.groupingBy { it.shopId }.eachCount()
@@ -198,14 +282,12 @@ class FindItViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), true)
 
     val filteredProducts: StateFlow<List<ProductWithDistance>> = combine(
-        userProfileState,
+        resolvedProfile,
         categoriesState,
         activeShopsState,
         activeProductsState,
         filterState
-    ) { profileLoad, catLoad, shopsLoad, productsLoad, filters ->
-        val profile = (profileLoad as? LoadableState.Success)?.data
-            ?: UserProfile(latitude = 22.5726, longitude = 88.3639)
+    ) { profile, catLoad, shopsLoad, productsLoad, filters ->
         val categoriesById = (catLoad as? LoadableState.Success)?.data.orEmpty().associateBy { it.id }
         val shopsById = (shopsLoad as? LoadableState.Success)?.data.orEmpty().associateBy { it.id }
         val products = (productsLoad as? LoadableState.Success)?.data.orEmpty()
@@ -320,11 +402,24 @@ class FindItViewModel(
         }
     }
 
-    fun updateLocation(label: String, lat: Double, lon: Double) {
+    fun updateLocation(label: String, lat: Double, lon: Double, silent: Boolean = false) {
+        val cleanLabel = label.trim().take(120).ifBlank {
+            "Current GPS (${String.format(java.util.Locale.US, "%.4f, %.4f", lat, lon)})"
+        }
+        _optimisticLocation.value = AreaPreset(cleanLabel, lat, lon)
+        SessionPrefs.saveLocation(appContext, currentUserId, cleanLabel, lat, lon)
         viewModelScope.launch {
-            repository.updateUserProfile(locationLabel = label, latitude = lat, longitude = lon)
-                .onSuccess { _snackbarMessage.value = "Location updated to $label" }
-                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to update location" }
+            repository.updateUserProfile(locationLabel = cleanLabel, latitude = lat, longitude = lon)
+                .onSuccess {
+                    if (!silent) {
+                        _snackbarMessage.value = "Location updated to $cleanLabel"
+                    }
+                }
+                .onFailure {
+                    if (!silent) {
+                        _snackbarMessage.value = "Location set to $cleanLabel"
+                    }
+                }
         }
     }
 
@@ -334,6 +429,26 @@ class FindItViewModel(
             repository.updateUserProfile(displayName = displayName, phoneNumber = phoneNumber)
                 .onSuccess { _snackbarMessage.value = "Profile saved" }
                 .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to update profile" }
+            _isBusy.value = false
+        }
+    }
+
+    fun updateProfilePhoto(photoDataUri: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.updateUserProfile(photoUrl = photoDataUri)
+                .onSuccess { _snackbarMessage.value = "Profile picture updated" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to update profile picture" }
+            _isBusy.value = false
+        }
+    }
+
+    fun removeProfilePhoto() {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.updateUserProfile(clearPhoto = true)
+                .onSuccess { _snackbarMessage.value = "Profile picture removed" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to remove profile picture" }
             _isBusy.value = false
         }
     }
@@ -551,5 +666,150 @@ class FindItViewModel(
                 ProductWithDistance(product, shop, dist, product.effectiveStockStatus(now))
             }
             .sortedWith(compareBy<ProductWithDistance> { it.product.price }.thenBy { it.distanceKm })
+    }
+
+    // --- PRIVATE OWNER ADMIN ACTIONS ---
+
+    fun adminSetShopVerification(shop: Shop, status: VerificationStatus) {
+        if (!isOwnerAdmin) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.adminUpdateShop(shopId = shop.id, verificationStatus = status)
+                .onSuccess { _snackbarMessage.value = "${shop.name} marked as ${status.label}" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to update shop status" }
+            _isBusy.value = false
+        }
+    }
+
+    fun adminToggleShopFeatured(shop: Shop) {
+        if (!isOwnerAdmin) return
+        viewModelScope.launch {
+            val next = !shop.featured
+            repository.adminUpdateShop(shopId = shop.id, featured = next)
+                .onSuccess { _snackbarMessage.value = if (next) "${shop.name} is now Featured" else "Removed Featured badge from ${shop.name}" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to update featured status" }
+        }
+    }
+
+    fun adminToggleShopActive(shop: Shop) {
+        if (!isOwnerAdmin) return
+        viewModelScope.launch {
+            val next = !shop.active
+            repository.adminUpdateShop(shopId = shop.id, active = next)
+                .onSuccess { _snackbarMessage.value = if (next) "${shop.name} is now Visible" else "${shop.name} hidden from marketplace" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to toggle shop visibility" }
+        }
+    }
+
+    fun adminDeleteShop(shop: Shop) {
+        if (!isOwnerAdmin) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.adminDeleteShop(shop.id)
+                .onSuccess { _snackbarMessage.value = "Deleted shop ${shop.name}" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to delete shop" }
+            _isBusy.value = false
+        }
+    }
+
+    fun adminCreateCategory(name: String, iconKey: String, sortOrder: Long) {
+        if (!isOwnerAdmin) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.adminCreateCategory(name, iconKey, sortOrder)
+                .onSuccess { _snackbarMessage.value = "Category \"$name\" added" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to create category" }
+            _isBusy.value = false
+        }
+    }
+
+    fun adminToggleCategoryActive(category: Category) {
+        if (!isOwnerAdmin) return
+        viewModelScope.launch {
+            val next = !category.active
+            repository.adminSetCategoryActive(category.id, next)
+                .onSuccess { _snackbarMessage.value = "${category.name} ${if (next) "enabled" else "disabled"}" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to update category" }
+        }
+    }
+
+    fun adminDeleteCategory(category: Category) {
+        if (!isOwnerAdmin) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.adminDeleteCategory(category.id)
+                .onSuccess { _snackbarMessage.value = "Deleted category ${category.name}" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to delete category" }
+            _isBusy.value = false
+        }
+    }
+
+    fun adminUpdateReportStatus(report: ReportItem, status: String) {
+        if (!isOwnerAdmin) return
+        viewModelScope.launch {
+            repository.adminUpdateReportStatus(report.id, status)
+                .onSuccess { _snackbarMessage.value = "Report marked as $status" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to update report" }
+        }
+    }
+
+    fun adminDeleteReport(report: ReportItem) {
+        if (!isOwnerAdmin) return
+        viewModelScope.launch {
+            repository.adminDeleteReport(report.id)
+                .onSuccess { _snackbarMessage.value = "Report deleted" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to delete report" }
+        }
+    }
+
+    fun adminToggleReviewActive(review: Review) {
+        if (!isOwnerAdmin) return
+        viewModelScope.launch {
+            val next = !review.active
+            repository.adminSetReviewActive(review.id, next)
+                .onSuccess { _snackbarMessage.value = if (next) "Review restored" else "Review hidden from public view" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to moderate review" }
+        }
+    }
+
+    fun adminDeleteReview(review: Review) {
+        if (!isOwnerAdmin) return
+        viewModelScope.launch {
+            repository.adminDeleteReview(review.id)
+                .onSuccess { _snackbarMessage.value = "Review permanently deleted" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to delete review" }
+        }
+    }
+
+    fun adminToggleProductActive(product: Product) {
+        if (!isOwnerAdmin) return
+        viewModelScope.launch {
+            val next = !product.active
+            repository.adminSetProductActive(product.id, next)
+                .onSuccess { _snackbarMessage.value = if (next) "${product.name} activated" else "${product.name} hidden from search" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to update product" }
+        }
+    }
+
+    fun adminDeleteProduct(product: Product) {
+        if (!isOwnerAdmin) return
+        viewModelScope.launch {
+            repository.deleteProduct(product.id)
+                .onSuccess { _snackbarMessage.value = "Removed listing: ${product.name}" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to delete product" }
+        }
+    }
+
+    fun adminUpdateReservationStatus(reservation: Reservation, status: ReservationStatus) {
+        if (!isOwnerAdmin) return
+        viewModelScope.launch {
+            repository.adminUpdateReservationStatus(
+                reservationId = reservation.id,
+                newStatus = status,
+                statusNote = "Updated by Findzo Admin"
+            )
+                .onSuccess { _snackbarMessage.value = "Reservation marked ${status.label}" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to update reservation" }
+        }
     }
 }

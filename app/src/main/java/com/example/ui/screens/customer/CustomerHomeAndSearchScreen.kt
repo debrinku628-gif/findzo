@@ -1,6 +1,11 @@
 package com.example.ui.screens.customer
 
+import android.Manifest
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -70,6 +75,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +86,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -92,26 +99,36 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import com.example.R
+import com.example.data.auth.SessionPrefs
 import com.example.data.model.Category
 import com.example.data.model.DEFAULT_RETAIL_CATEGORIES
 import com.example.data.model.Product
 import com.example.data.model.UserProfile
+import com.example.data.util.LocationHelper
+import com.example.ui.components.FindzoBrandLogoBadge
 import com.example.ui.components.LocationSelectorSheet
 import com.example.ui.components.ProductCard
 import com.example.ui.components.ShopCard
 import com.example.ui.components.categoryIconForKey
+import com.example.ui.components.premiumClickable
+import com.example.ui.components.premiumShimmerSweep
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.FindzoAmber
 import com.example.ui.theme.FindzoBlue
 import com.example.ui.theme.FindzoBlueDeep
 import com.example.ui.theme.FindzoBlueSoft
+import com.example.ui.theme.FindzoChampagneGold
+import com.example.ui.theme.FindzoChampagneSoft
 import com.example.ui.theme.FindzoCoralRed
 import com.example.ui.theme.FindzoDarkBlueTint
 import com.example.ui.theme.FindzoDarkRedTint
 import com.example.ui.theme.FindzoDarkYellowTint
+import com.example.ui.theme.FindzoMidnight
+import com.example.ui.theme.FindzoMidnightElevated
 import com.example.ui.theme.FindzoRed
 import com.example.ui.theme.FindzoRedSoft
+import com.example.ui.theme.FindzoSapphireGlow
 import com.example.ui.theme.FindzoWarmCanvas
 import com.example.ui.theme.FindzoYellow
 import com.example.ui.theme.FindzoYellowInk
@@ -140,14 +157,15 @@ fun CustomerHomeScreen(
     onUpdateFilters: (Double?, Double?, Boolean, ProductSortOption) -> Unit,
     onClearFilters: () -> Unit,
     onLocationUpdate: (String, Double, Double) -> Unit,
+    onSilentLocationUpdate: (String, Double, Double) -> Unit = onLocationUpdate,
     onProductClick: (ProductWithDistance) -> Unit,
     onShopClick: (ShopWithDistance) -> Unit,
     onToggleWishlist: (Product) -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenLanguageSelector: () -> Unit,
-    onSeedStarterData: () -> Unit,
-    onSignOutToRegisterShop: () -> Unit
+    onSeedStarterData: () -> Unit
 ) {
+    val context = LocalContext.current
     val strings = LocalAppStrings.current
     val currentLanguage = LocalAppLanguage.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -156,6 +174,46 @@ fun CustomerHomeScreen(
     val coroutineScope = rememberCoroutineScope()
     var showLocationSheet by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
+    var isAutoLocating by remember { mutableStateOf(false) }
+
+    val homeLocationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted ->
+        if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            granted[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        ) {
+            coroutineScope.launch {
+                isAutoLocating = true
+                val detected = LocationHelper.fetchCurrentLocation(context)
+                isAutoLocating = false
+                if (detected != null) {
+                    onSilentLocationUpdate(detected.label, detected.latitude, detected.longitude)
+                }
+            }
+        }
+    }
+
+    // Automatically detect and show the user's real current GPS location on Home launch
+    LaunchedEffect(profile.userId) {
+        if (LocationHelper.hasLocationPermission(context)) {
+            if (LocationHelper.isLocationEnabled(context)) {
+                isAutoLocating = true
+                val detected = LocationHelper.fetchCurrentLocation(context)
+                isAutoLocating = false
+                if (detected != null) {
+                    onSilentLocationUpdate(detected.label, detected.latitude, detected.longitude)
+                }
+            }
+        } else if (!SessionPrefs.hasAskedLocationOnce(context)) {
+            SessionPrefs.setAskedLocationOnce(context, true)
+            homeLocationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
 
     val submitSearch: (String) -> Unit = { rawQuery ->
         val trimmed = rawQuery.trim()
@@ -220,33 +278,13 @@ fun CustomerHomeScreen(
     }
 
     val isDark = isSystemInDarkTheme()
-    val homeCanvasGradient = remember(isDark) {
-        if (isDark) {
-            Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.0f to FindzoDarkBlueTint,
-                    0.42f to FindzoDarkYellowTint,
-                    0.78f to FindzoDarkRedTint,
-                    1.0f to FindzoDarkBlueTint
-                )
-            )
-        } else {
-            Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.0f to FindzoBlueSoft,
-                    0.34f to FindzoYellowSoft,
-                    0.70f to FindzoRedSoft,
-                    1.0f to FindzoWarmCanvas
-                )
-            )
-        }
-    }
-    val headerTriColorGradient = remember {
+    val canvasColor = MaterialTheme.colorScheme.background
+    val luxuryHeaderGradient = remember {
         Brush.linearGradient(
             colorStops = arrayOf(
-                0.0f to FindzoBlue,
-                0.50f to FindzoAmber,
-                1.0f to FindzoRed
+                0.0f to FindzoMidnight,
+                0.55f to FindzoMidnightElevated,
+                1.0f to FindzoBlue
             )
         )
     }
@@ -254,89 +292,56 @@ fun CustomerHomeScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(homeCanvasGradient)
+            .background(canvasColor)
             .drawBehind {
-                // Soft ambient radial washes mixing blue, yellow, and red across the Home canvas
+                // Ultra-subtle ambient sapphire mist at the top of the porcelain/obsidian canvas
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            FindzoBlue.copy(alpha = if (isDark) 0.24f else 0.16f),
+                            FindzoSapphireGlow.copy(alpha = if (isDark) 0.12f else 0.08f),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.12f, size.height * 0.28f),
+                        center = Offset(size.width * 0.85f, size.height * 0.22f),
                         radius = size.width * 0.65f
                     ),
                     radius = size.width * 0.65f,
-                    center = Offset(size.width * 0.12f, size.height * 0.28f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            FindzoYellow.copy(alpha = if (isDark) 0.18f else 0.24f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.88f, size.height * 0.52f),
-                        radius = size.width * 0.65f
-                    ),
-                    radius = size.width * 0.65f,
-                    center = Offset(size.width * 0.88f, size.height * 0.52f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            FindzoCoralRed.copy(alpha = if (isDark) 0.20f else 0.16f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.22f, size.height * 0.84f),
-                        radius = size.width * 0.7f
-                    ),
-                    radius = size.width * 0.7f,
-                    center = Offset(size.width * 0.22f, size.height * 0.84f)
+                    center = Offset(size.width * 0.85f, size.height * 0.22f)
                 )
             }
     ) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            contentPadding = PaddingValues(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Vibrant Blue-Yellow-Red Tri-Color Header with Location Selector & Search
+            // Luxury Midnight Sapphire Executive Header with Brand Emblem, Location & Search
             item {
                 Surface(
-                    shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
+                    shape = RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp),
                     color = Color.Transparent,
-                    shadowElevation = 4.dp
+                    shadowElevation = 6.dp
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(headerTriColorGradient)
+                            .background(luxuryHeaderGradient)
                             .drawBehind {
-                                // Subtle golden-yellow radial highlight bridging blue and red
                                 drawCircle(
                                     brush = Brush.radialGradient(
                                         colors = listOf(
-                                            FindzoYellow.copy(alpha = 0.42f),
+                                            FindzoChampagneGold.copy(alpha = 0.22f),
                                             Color.Transparent
                                         ),
-                                        center = Offset(size.width * 0.52f, size.height * 0.18f),
-                                        radius = size.width * 0.48f
+                                        center = Offset(size.width * 0.88f, size.height * 0.14f),
+                                        radius = size.width * 0.45f
                                     ),
-                                    radius = size.width * 0.48f,
-                                    center = Offset(size.width * 0.52f, size.height * 0.18f)
+                                    radius = size.width * 0.45f,
+                                    center = Offset(size.width * 0.88f, size.height * 0.14f)
                                 )
                             }
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Black.copy(alpha = 0.20f),
-                                        Color.Black.copy(alpha = 0.08f)
-                                    )
-                                )
-                            )
-                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -349,35 +354,41 @@ fun CustomerHomeScreen(
                                     .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable { showLocationSheet = true }
-                                    .padding(vertical = 6.dp, horizontal = 4.dp)
+                                    .padding(vertical = 4.dp, horizontal = 2.dp)
                                     .testTag("location_selector_button"),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(11.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(FindzoYellow),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.LocationOn,
-                                        contentDescription = "Select location",
-                                        tint = FindzoBlueDeep,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
+                                FindzoBrandLogoBadge(
+                                    size = 44.dp,
+                                    cornerRadius = 13.dp,
+                                    showSpecularSheen = true
+                                )
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = strings.findzoNearby,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = FindzoYellowSoft,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.LocationOn,
+                                            contentDescription = "Select location",
+                                            tint = FindzoChampagneGold,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = strings.findzoNearby,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = FindzoChampagneSoft,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            text = profile.locationLabel,
+                                            text = if (isAutoLocating && profile.locationLabel == "Central Market Area") {
+                                                "Detecting current location..."
+                                            } else {
+                                                profile.locationLabel
+                                            },
                                             style = MaterialTheme.typography.titleSmall,
                                             color = Color.White,
                                             fontWeight = FontWeight.Bold,
@@ -388,7 +399,7 @@ fun CustomerHomeScreen(
                                         Icon(
                                             imageVector = Icons.Filled.KeyboardArrowDown,
                                             contentDescription = null,
-                                            tint = Color.White.copy(alpha = 0.92f),
+                                            tint = FindzoChampagneGold,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -627,46 +638,53 @@ fun CustomerHomeScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            itemsIndexed(displayCategories, key = { _, cat -> cat.id }) { index, category ->
+                            itemsIndexed(displayCategories, key = { _, cat -> cat.id }) { _, category ->
                                 val selected = filters.selectedCategoryId == category.id
-                                val (accentBg, accentSoft, accentTint, selectedContent) = when (index % 3) {
-                                    0 -> QuadColor(FindzoBlue, FindzoBlueSoft, FindzoBlue, Color.White)
-                                    1 -> QuadColor(FindzoAmber, FindzoYellowSoft, FindzoYellowInk, FindzoBlueDeep)
-                                    else -> QuadColor(FindzoRed, FindzoRedSoft, FindzoRed, Color.White)
-                                }
+                                val chipBg by animateColorAsState(
+                                    targetValue = if (selected) FindzoMidnight else MaterialTheme.colorScheme.surface,
+                                    animationSpec = tween(200),
+                                    label = "cat_chip_bg"
+                                )
+                                val chipBorder by animateColorAsState(
+                                    targetValue = if (selected) FindzoChampagneGold else MaterialTheme.colorScheme.outlineVariant,
+                                    animationSpec = tween(200),
+                                    label = "cat_chip_border"
+                                )
                                 Surface(
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
-                                        .testTag("category_chip_${category.id}")
-                                        .clickable {
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .premiumClickable {
                                             onCategorySelect(if (selected) null else category.id)
-                                        },
+                                        }
+                                        .testTag("category_chip_${category.id}"),
                                     shape = RoundedCornerShape(16.dp),
-                                    color = if (selected) accentBg else MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+                                    color = chipBg,
                                     border = BorderStroke(
                                         width = if (selected) 1.5.dp else 1.dp,
-                                        color = if (selected) accentBg else accentBg.copy(alpha = 0.28f)
+                                        color = chipBorder
                                     ),
-                                    shadowElevation = if (selected) 3.dp else 1.dp
+                                    shadowElevation = if (selected) 4.dp else 1.dp
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(26.dp)
+                                                .size(28.dp)
                                                 .clip(CircleShape)
                                                 .background(
-                                                    if (selected) Color.White.copy(alpha = 0.24f) else accentSoft
+                                                    if (selected) FindzoChampagneGold.copy(alpha = 0.22f)
+                                                    else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
                                                 ),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
                                                 imageVector = categoryIconForKey(category.iconKey),
                                                 contentDescription = null,
-                                                tint = if (selected) selectedContent else accentTint,
+                                                tint = if (selected) FindzoChampagneGold else MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }
@@ -674,7 +692,7 @@ fun CustomerHomeScreen(
                                             text = strings.categoryNames[category.id] ?: category.name,
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                            color = if (selected) selectedContent else MaterialTheme.colorScheme.onSurface
+                                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
                                         )
                                     }
                                 }

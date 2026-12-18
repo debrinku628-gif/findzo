@@ -75,21 +75,38 @@ test("Users: owner can create/update profile & language, cannot switch role afte
     })
   );
 
-  // Partial update of contact details and preferredLanguage succeeds
+  // Partial update of contact details, preferredLanguage, and compressed profile photo succeeds
   await assertSucceeds(
     aliceDb.collection("users").doc(CUSTOMER_UID).update({
       phoneNumber: "+91 98300 22222",
       preferredLanguage: "hi",
       recentSearches: ["anker powerbank"],
+      photoUrl: "data:image/jpeg;base64," + "A".repeat(4000),
       updatedAt: pastDate(1000),
     })
   );
 
-  // Registered customer CANNOT switch role to SHOPKEEPER
-  await assertFails(
+  // Clearing profile photo to empty string succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(CUSTOMER_UID).update({
+      photoUrl: "",
+      updatedAt: pastDate(900),
+    })
+  );
+
+  // Registered user can switch between valid CUSTOMER and SHOPKEEPER modes
+  await assertSucceeds(
     aliceDb.collection("users").doc(CUSTOMER_UID).update({
       activeMode: "SHOPKEEPER",
       updatedAt: pastDate(500),
+    })
+  );
+
+  // Invalid role value must still fail
+  await assertFails(
+    aliceDb.collection("users").doc(CUSTOMER_UID).update({
+      activeMode: "ADMIN",
+      updatedAt: pastDate(400),
     })
   );
 
@@ -578,3 +595,236 @@ test("Wishlists, Notifications, Reports & Admin Users enforce strict user isolat
     })
   );
 });
+
+// 8. Private Owner Admin (debrinku628@gmail.com) privileges vs regular user & unverified email denial
+test("Owner Admin: verified owner can moderate all collections; unverified email & non-admins are strictly denied", async () => {
+  const ownerAdminDb = testEnv
+    .authenticatedContext("owner_admin_uid", {
+      email: "debrinku628@gmail.com",
+      email_verified: true,
+    })
+    .firestore();
+  const unverifiedOwnerDb = testEnv
+    .authenticatedContext("unverified_owner_uid", {
+      email: "debrinku628@gmail.com",
+      email_verified: false,
+    })
+    .firestore();
+  const aliceDb = testEnv
+    .authenticatedContext(CUSTOMER_UID, {
+      email: "alice@example.com",
+      email_verified: true,
+    })
+    .firestore();
+  const rajDb = testEnv
+    .authenticatedContext(SHOPKEEPER_UID, {
+      email: "raj@example.com",
+      email_verified: true,
+    })
+    .firestore();
+  const now = pastDate(8000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(CUSTOMER_UID).set({
+      userId: CUSTOMER_UID,
+      displayName: "Alice Sen",
+      phoneNumber: "+91 98300 11111",
+      activeMode: "CUSTOMER",
+      preferredLanguage: "en",
+      locationLabel: "Central Market Area",
+      latitude: 22.5726,
+      longitude: 88.3639,
+      recentSearches: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("categories").doc("cat_hidden").set({
+      name: "Hidden Category",
+      iconKey: "store",
+      sortOrder: 50,
+      active: false,
+      createdAt: now,
+    });
+    await db.collection("shops").doc("shop_pending").set({
+      ownerId: SHOPKEEPER_UID,
+      ownerName: "Raj Sharma",
+      ownerPhone: "+91 98300 33333",
+      name: "Sharma Electronics",
+      categoryId: "cat_electronics",
+      address: "12 College Street, Kolkata",
+      latitude: 22.576,
+      longitude: 88.363,
+      openingHours: "10:00 AM - 9:00 PM",
+      contactPhone: "+91 98300 33333",
+      verificationStatus: "PENDING",
+      featured: false,
+      googleListed: false,
+      findItAverageRating: 0,
+      findItReviewCount: 0,
+      active: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("products").doc("prod_hidden").set({
+      shopId: "shop_pending",
+      shopOwnerId: SHOPKEEPER_UID,
+      shopName: "Sharma Electronics",
+      categoryId: "cat_electronics",
+      name: "Hidden Charger",
+      brand: "Anker",
+      modelNumber: "A123",
+      canonicalModelKey: "anker_a123",
+      alternativeNames: [],
+      description: "Fast charger",
+      price: 999,
+      stockQuantity: 4,
+      stockStatus: "AVAILABLE",
+      staleAfterHours: 48,
+      imageUrls: [],
+      photoSource: "CATALOG_APPROVED",
+      popularityCount: 0,
+      active: false,
+      stockConfirmedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("reservations").doc("res_admin_1").set({
+      customerId: CUSTOMER_UID,
+      customerName: "Alice",
+      customerPhone: "+91 98300 11111",
+      shopId: "shop_pending",
+      shopOwnerId: SHOPKEEPER_UID,
+      shopName: "Sharma Electronics",
+      productId: "prod_hidden",
+      productName: "Hidden Charger",
+      productPrice: 999,
+      quantity: 1,
+      status: "PENDING",
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("reviews").doc(`shop_pending_${CUSTOMER_UID}`).set({
+      shopId: "shop_pending",
+      shopOwnerId: SHOPKEEPER_UID,
+      shopName: "Sharma Electronics",
+      customerId: CUSTOMER_UID,
+      customerName: "Alice",
+      rating: 2,
+      comment: "Flagged review",
+      reviewSource: "FINDIT",
+      verifiedInteraction: false,
+      active: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("reports").doc("rep_admin_1").set({
+      reporterId: CUSTOMER_UID,
+      targetType: "SHOP",
+      targetId: "shop_pending",
+      reason: "Suspicious listing",
+      details: "Needs owner review",
+      status: "OPEN",
+      createdAt: now,
+    });
+  });
+
+  // 1. Verified owner admin can list ALL collections (including inactive/hidden docs)
+  await assertSucceeds(ownerAdminDb.collection("users").get());
+  await assertSucceeds(ownerAdminDb.collection("categories").get());
+  await assertSucceeds(ownerAdminDb.collection("shops").get());
+  await assertSucceeds(ownerAdminDb.collection("products").get());
+  await assertSucceeds(ownerAdminDb.collection("reservations").get());
+  await assertSucceeds(ownerAdminDb.collection("reviews").get());
+  await assertSucceeds(ownerAdminDb.collection("reports").get());
+
+  // 2. Owner admin can verify, feature, activate, and suspend shops
+  await assertSucceeds(
+    ownerAdminDb.collection("shops").doc("shop_pending").update({
+      verificationStatus: "VERIFIED",
+      featured: true,
+      active: true,
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // 3. Owner admin can create, update, and delete categories
+  await assertSucceeds(
+    ownerAdminDb.collection("categories").doc("cat_pets").set({
+      name: "Pet Supplies",
+      iconKey: "store",
+      sortOrder: 11,
+      active: true,
+      createdAt: pastDate(1000),
+    })
+  );
+  await assertSucceeds(
+    ownerAdminDb.collection("categories").doc("cat_hidden").update({
+      active: true,
+    })
+  );
+  await assertSucceeds(ownerAdminDb.collection("categories").doc("cat_pets").delete());
+
+  // 4. Owner admin can moderate reports, reviews, products, and reservations
+  await assertSucceeds(
+    ownerAdminDb.collection("reports").doc("rep_admin_1").update({
+      status: "REVIEWED",
+    })
+  );
+  await assertSucceeds(
+    ownerAdminDb.collection("reviews").doc(`shop_pending_${CUSTOMER_UID}`).update({
+      active: true,
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertSucceeds(
+    ownerAdminDb.collection("products").doc("prod_hidden").update({
+      active: true,
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertSucceeds(
+    ownerAdminDb.collection("reservations").doc("res_admin_1").update({
+      status: "CANCELLED",
+      statusNote: "Cancelled by admin",
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // 5. Unverified email claim MUST be denied all admin reads & writes
+  await assertFails(unverifiedOwnerDb.collection("users").get());
+  await assertFails(unverifiedOwnerDb.collection("shops").get());
+  await assertFails(unverifiedOwnerDb.collection("reports").get());
+  await assertFails(
+    unverifiedOwnerDb.collection("shops").doc("shop_pending").update({
+      verificationStatus: "SUSPENDED",
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // 6. Regular customers and shopkeepers MUST be denied all admin queries & mutations
+  await assertFails(aliceDb.collection("users").get());
+  await assertFails(aliceDb.collection("categories").get());
+  await assertFails(aliceDb.collection("shops").get());
+  await assertFails(aliceDb.collection("products").get());
+  await assertFails(aliceDb.collection("reservations").get());
+  await assertFails(aliceDb.collection("reviews").get());
+  await assertFails(aliceDb.collection("reports").get());
+  await assertFails(
+    rajDb.collection("shops").doc("shop_pending").update({
+      verificationStatus: "SUSPENDED",
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("categories").doc("cat_hidden").update({
+      active: false,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("reports").doc("rep_admin_1").update({
+      status: "DISMISSED",
+    })
+  );
+});
+

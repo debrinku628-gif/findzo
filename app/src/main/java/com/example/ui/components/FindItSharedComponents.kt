@@ -1,7 +1,10 @@
 package com.example.ui.components
 
 import android.Manifest
-import android.content.pm.PackageManager
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -50,6 +53,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -59,9 +63,14 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,6 +91,8 @@ import com.example.data.model.ReservationStatus
 import com.example.data.model.Shop
 import com.example.data.model.StockStatus
 import com.example.data.model.VerificationStatus
+import com.example.data.util.AreaPreset
+import com.example.data.util.GpsFetchResult
 import com.example.data.util.LocationHelper
 import com.example.data.util.SearchAndGeoUtils
 import com.example.ui.theme.FeaturedGold
@@ -267,11 +278,12 @@ fun ProductCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("product_card_${product.id}")
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
+            .clip(RoundedCornerShape(20.dp))
+            .premiumClickable(onClick = onClick)
+            .testTag("product_card_${product.id}"),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
@@ -320,25 +332,63 @@ fun ProductCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    IconButton(
+                    AnimatedWishlistHeartButton(
+                        isWishlisted = isWishlisted,
                         onClick = onToggleWishlist,
-                        modifier = Modifier.testTag("wishlist_toggle_${product.id}")
-                    ) {
-                        Icon(
-                            imageVector = if (isWishlisted) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                            contentDescription = if (isWishlisted) "Remove from wishlist" else "Save to wishlist",
-                            tint = if (isWishlisted) StockOutRed else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                        testTag = "wishlist_toggle_${product.id}"
+                    )
                 }
 
-                Text(
-                    text = SearchAndGeoUtils.formatPrice(product.price),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold
-                )
+                val shop = item.shop
+                val cardRating = when {
+                    shop == null -> null
+                    shop.googleListed -> shop.googleRating?.takeIf { it > 0.0 }
+                    shop.findItReviewCount > 0L -> shop.findItAverageRating.takeIf { it > 0.0 }
+                    else -> null
+                }
+                val cardReviewCount = when {
+                    shop == null -> 0L
+                    shop.googleListed -> shop.googleReviewCount ?: 0L
+                    else -> shop.findItReviewCount
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = SearchAndGeoUtils.formatPrice(product.price),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (cardRating != null) {
+                        Surface(
+                            color = FeaturedGoldBg,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Star,
+                                    contentDescription = null,
+                                    tint = StarYellow,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = String.format(Locale.US, "%.1f", cardRating) +
+                                        if (cardReviewCount > 0L) " ($cardReviewCount)" else "",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -390,11 +440,12 @@ fun ShopCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("shop_card_${shop.id}")
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
+            .clip(RoundedCornerShape(22.dp))
+            .premiumClickable(onClick = onClick)
+            .testTag("shop_card_${shop.id}"),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -590,19 +641,105 @@ fun LocationSelectorSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var isLocatingGps by remember { mutableStateOf(false) }
+    var isPreviewLocating by remember { mutableStateOf(false) }
+    var detectedCurrentLocation by remember { mutableStateOf<AreaPreset?>(null) }
+    var gpsErrorMessage by remember { mutableStateOf<String?>(null) }
+    var showOpenLocationSettings by remember { mutableStateOf(false) }
+    var showOpenAppSettings by remember { mutableStateOf(false) }
+
+    // Automatically detect & display the user's live current GPS location inside the Location sheet
+    LaunchedEffect(Unit) {
+        if (LocationHelper.hasLocationPermission(context) && LocationHelper.isLocationEnabled(context)) {
+            isPreviewLocating = true
+            val result = LocationHelper.fetchCurrentLocationResult(context)
+            isPreviewLocating = false
+            if (result is GpsFetchResult.Success) {
+                detectedCurrentLocation = result.preset
+            }
+        }
+    }
+
+    fun fetchGpsNow() {
+        scope.launch {
+            isLocatingGps = true
+            gpsErrorMessage = null
+            showOpenLocationSettings = false
+            showOpenAppSettings = false
+            when (val result = LocationHelper.fetchCurrentLocationResult(context)) {
+                is GpsFetchResult.Success -> {
+                    isLocatingGps = false
+                    detectedCurrentLocation = result.preset
+                    onLocationSelected(
+                        result.preset.label,
+                        result.preset.latitude,
+                        result.preset.longitude
+                    )
+                    onDismiss()
+                }
+                GpsFetchResult.PermissionDenied -> {
+                    isLocatingGps = false
+                    showOpenAppSettings = true
+                    gpsErrorMessage = "Location permission is required to detect your current GPS area."
+                }
+                GpsFetchResult.LocationServicesDisabled -> {
+                    isLocatingGps = false
+                    showOpenLocationSettings = true
+                    gpsErrorMessage = "Device GPS / Location is turned off. Turn it on to auto-detect your area."
+                }
+                is GpsFetchResult.Error -> {
+                    isLocatingGps = false
+                    gpsErrorMessage = result.message
+                }
+            }
+        }
+    }
+
+    val gpsSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK || LocationHelper.isLocationEnabled(context)) {
+            fetchGpsNow()
+        } else {
+            isLocatingGps = false
+            showOpenLocationSettings = true
+            gpsErrorMessage = "Please turn on device Location (GPS) to detect your neighborhood."
+        }
+    }
+
+    fun startGpsDetectionFlow() {
+        scope.launch {
+            isLocatingGps = true
+            gpsErrorMessage = null
+            showOpenLocationSettings = false
+            showOpenAppSettings = false
+            if (!LocationHelper.isLocationEnabled(context)) {
+                val resolution = LocationHelper.checkLocationSettingsResolution(context)
+                if (resolution != null) {
+                    isLocatingGps = false
+                    gpsSettingsLauncher.launch(resolution)
+                    return@launch
+                } else {
+                    isLocatingGps = false
+                    showOpenLocationSettings = true
+                    gpsErrorMessage = "Device GPS / Location is turned off. Tap below to turn it on."
+                    return@launch
+                }
+            }
+            fetchGpsNow()
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { granted ->
         val hasFine = granted[Manifest.permission.ACCESS_FINE_LOCATION] == true
         val hasCoarse = granted[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (hasFine || hasCoarse) {
-            scope.launch {
-                val preset = LocationHelper.fetchCurrentLocation(context)
-                if (preset != null) {
-                    onLocationSelected(preset.label, preset.latitude, preset.longitude)
-                    onDismiss()
-                }
-            }
+            startGpsDetectionFlow()
+        } else {
+            showOpenAppSettings = true
+            gpsErrorMessage = "Location permission was denied. Allow location access in App Settings or pick an area below."
         }
     }
 
@@ -619,27 +756,93 @@ fun LocationSelectorSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Current area: $currentLabel",
+                text = "Active area: $currentLabel",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Button(
-                onClick = {
-                    val fineGranted = ContextCompat.checkSelfPermission(
-                        context, Manifest.permission.ACCESS_FINE_LOCATION
-                    ) == PackageManager.PERMISSION_GRANTED
-                    val coarseGranted = ContextCompat.checkSelfPermission(
-                        context, Manifest.permission.ACCESS_COARSE_LOCATION
-                    ) == PackageManager.PERMISSION_GRANTED
-                    if (fineGranted || coarseGranted) {
-                        scope.launch {
-                            val preset = LocationHelper.fetchCurrentLocation(context)
-                            if (preset != null) {
-                                onLocationSelected(preset.label, preset.latitude, preset.longitude)
+            // Live Current GPS Location Preview Card
+            if (isPreviewLocating || detectedCurrentLocation != null) {
+                val live = detectedCurrentLocation
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(enabled = live != null) {
+                            if (live != null) {
+                                onLocationSelected(live.label, live.latitude, live.longitude)
                                 onDismiss()
                             }
                         }
+                        .testTag("detected_current_location_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isPreviewLocating && live == null) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Filled.GpsFixed,
+                                    contentDescription = "Detected current GPS location",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "YOUR CURRENT GPS LOCATION",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = live?.label ?: "Detecting your live GPS area...",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (live != null) {
+                                Text(
+                                    text = String.format(Locale.US, "%.4f, %.4f • Tap to apply", live.latitude, live.longitude),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Button(
+                onClick = {
+                    val live = detectedCurrentLocation
+                    if (live != null && !isLocatingGps) {
+                        onLocationSelected(live.label, live.latitude, live.longitude)
+                        onDismiss()
+                    } else if (LocationHelper.hasLocationPermission(context)) {
+                        startGpsDetectionFlow()
                     } else {
                         permissionLauncher.launch(
                             arrayOf(
@@ -649,14 +852,76 @@ fun LocationSelectorSheet(
                         )
                     }
                 },
+                enabled = !isLocatingGps,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(50.dp)
                     .testTag("use_device_gps_button"),
                 shape = RoundedCornerShape(14.dp)
             ) {
-                Icon(Icons.Filled.GpsFixed, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Use My Current GPS Location")
+                if (isLocatingGps) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text("Detecting GPS Location...")
+                } else {
+                    Icon(Icons.Filled.GpsFixed, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (detectedCurrentLocation != null) "Use Detected Current Location" else "Use My Current GPS Location")
+                }
+            }
+
+            if (gpsErrorMessage != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = gpsErrorMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        if (showOpenLocationSettings) {
+                            TextButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.testTag("open_location_settings_button")
+                            ) {
+                                Text("Open GPS / Location Settings", fontWeight = FontWeight.SemiBold)
+                            }
+                        } else if (showOpenAppSettings) {
+                            TextButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                Uri.fromParts("package", context.packageName, null)
+                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.testTag("open_app_permission_settings_button")
+                            ) {
+                                Text("Open App Settings", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
             }
 
             HorizontalDivider()

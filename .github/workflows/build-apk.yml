@@ -95,7 +95,7 @@ jobs:
               echo "::error::Failed to generate temporary ./debug.keystore."
               exit 1
             fi
-            echo "Temporary debug keystore generated."
+            echo "::warning::debug.keystore.base64 was not found in the repository or DEBUG_KEYSTORE_BASE64 secret. Generated a new temporary keystore whose SHA-1 may not match Firebase Google Sign-In."
           fi
 
           if [[ ! -f ./debug.keystore || ! -s ./debug.keystore ]]; then

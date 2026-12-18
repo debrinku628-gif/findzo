@@ -1,7 +1,9 @@
 package com.example.ui.screens.shopkeeper
 
 import android.Manifest
-import android.content.pm.PackageManager
+import android.app.Activity
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,6 +37,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +69,7 @@ import com.example.data.model.Reservation
 import com.example.data.model.ReservationStatus
 import com.example.data.model.Shop
 import com.example.data.model.UserProfile
+import com.example.data.util.GpsFetchResult
 import com.example.data.util.LocationHelper
 import com.example.data.util.SearchAndGeoUtils
 import com.example.ui.components.FindItImage
@@ -319,18 +323,85 @@ fun ShopManagementScreen(
         }
     }
 
+    var isLocatingShopGps by remember { mutableStateOf(false) }
+    var shopGpsStatus by remember { mutableStateOf<String?>(null) }
+    var shopGpsNeedsSettings by remember { mutableStateOf(false) }
+
+    fun fetchShopGpsNow() {
+        scope.launch {
+            isLocatingShopGps = true
+            shopGpsStatus = null
+            shopGpsNeedsSettings = false
+            when (val result = LocationHelper.fetchCurrentLocationResult(context)) {
+                is GpsFetchResult.Success -> {
+                    isLocatingShopGps = false
+                    latitude = result.preset.latitude
+                    longitude = result.preset.longitude
+                    if (address.isBlank() && !result.preset.label.startsWith("Current GPS")) {
+                        address = result.preset.label
+                    }
+                    shopGpsStatus = "Pinned via GPS: ${result.preset.label}"
+                }
+                GpsFetchResult.PermissionDenied -> {
+                    isLocatingShopGps = false
+                    shopGpsStatus = "Location permission denied. Allow location access to pin shop via GPS."
+                }
+                GpsFetchResult.LocationServicesDisabled -> {
+                    isLocatingShopGps = false
+                    shopGpsNeedsSettings = true
+                    shopGpsStatus = "Device GPS is off. Turn on Location to capture shop coordinates."
+                }
+                is GpsFetchResult.Error -> {
+                    isLocatingShopGps = false
+                    shopGpsStatus = result.message
+                }
+            }
+        }
+    }
+
+    val gpsSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK || LocationHelper.isLocationEnabled(context)) {
+            fetchShopGpsNow()
+        } else {
+            isLocatingShopGps = false
+            shopGpsNeedsSettings = true
+            shopGpsStatus = "Turn on device Location (GPS) to pin your shop."
+        }
+    }
+
+    fun startShopGpsFlow() {
+        scope.launch {
+            isLocatingShopGps = true
+            shopGpsStatus = null
+            shopGpsNeedsSettings = false
+            if (!LocationHelper.isLocationEnabled(context)) {
+                val resolution = LocationHelper.checkLocationSettingsResolution(context)
+                if (resolution != null) {
+                    isLocatingShopGps = false
+                    gpsSettingsLauncher.launch(resolution)
+                    return@launch
+                } else {
+                    isLocatingShopGps = false
+                    shopGpsNeedsSettings = true
+                    shopGpsStatus = "Device GPS is off. Open Location Settings to turn it on."
+                    return@launch
+                }
+            }
+            fetchShopGpsNow()
+        }
+    }
+
     val gpsPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { granted ->
         if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             granted[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         ) {
-            scope.launch {
-                LocationHelper.fetchCurrentLocation(context)?.let { preset ->
-                    latitude = preset.latitude
-                    longitude = preset.longitude
-                }
-            }
+            startShopGpsFlow()
+        } else {
+            shopGpsStatus = "Location permission denied. Please grant Location permission."
         }
     }
 
@@ -449,45 +520,78 @@ fun ShopManagementScreen(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
+            Column(
                 modifier = Modifier.padding(12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Shop Pin Coordinates", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        text = String.format(Locale.US, "%.5f, %.5f", latitude, longitude),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Shop Pin Coordinates", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = String.format(Locale.US, "%.5f, %.5f", latitude, longitude),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (LocationHelper.hasLocationPermission(context)) {
+                                startShopGpsFlow()
+                            } else {
+                                gpsPermissionLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    )
+                                )
+                            }
+                        },
+                        enabled = !isLocatingShopGps,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.testTag("shop_use_gps_button")
+                    ) {
+                        if (isLocatingShopGps) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Locating...")
+                        } else {
+                            Icon(Icons.Filled.GpsFixed, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Use GPS")
+                        }
+                    }
                 }
-                OutlinedButton(
-                    onClick = {
-                        val granted = ContextCompat.checkSelfPermission(
-                            context, Manifest.permission.ACCESS_FINE_LOCATION
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (granted) {
-                            scope.launch {
-                                LocationHelper.fetchCurrentLocation(context)?.let { preset ->
-                                    latitude = preset.latitude
-                                    longitude = preset.longitude
+                if (shopGpsStatus != null) {
+                    Text(
+                        text = shopGpsStatus.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (shopGpsStatus?.startsWith("Pinned via GPS") == true) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        }
+                    )
+                    if (shopGpsNeedsSettings) {
+                        TextButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
                                 }
                             }
-                        } else {
-                            gpsPermissionLauncher.launch(
-                                arrayOf(
-                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                    Manifest.permission.ACCESS_COARSE_LOCATION
-                                )
-                            )
+                        ) {
+                            Text("Open GPS Settings")
                         }
-                    },
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Filled.GpsFixed, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Use GPS")
+                    }
                 }
             }
         }

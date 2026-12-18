@@ -18,6 +18,13 @@ enum class AppMode {
     }
 }
 
+object OwnerAdminPolicy {
+    const val OWNER_ADMIN_EMAIL = "debrinku628@gmail.com"
+
+    fun isOwnerAdmin(email: String?, isEmailVerified: Boolean): Boolean =
+        isEmailVerified && email.equals(OWNER_ADMIN_EMAIL, ignoreCase = true)
+}
+
 enum class VerificationStatus(val label: String) {
     PENDING("Pending Verification"),
     VERIFIED("Verified Shop"),

@@ -8,6 +8,7 @@ import com.example.data.model.NotificationItem
 import com.example.data.model.NotificationType
 import com.example.data.model.PhotoSource
 import com.example.data.model.Product
+import com.example.data.model.ReportItem
 import com.example.data.model.ReportTargetType
 import com.example.data.model.Reservation
 import com.example.data.model.ReservationStatus
@@ -17,6 +18,7 @@ import com.example.data.model.StockStatus
 import com.example.data.model.UserProfile
 import com.example.data.model.VerificationStatus
 import com.example.data.model.WishlistItem
+import com.example.data.util.AreaPreset
 import com.example.data.util.OperationType
 import com.example.data.util.SearchAndGeoUtils
 import com.example.data.util.handleFirestoreError
@@ -178,7 +180,9 @@ class FindItRepository(
         displayName: String,
         photoUrl: String?,
         initialMode: AppMode = AppMode.CUSTOMER,
-        initialLanguageCode: String = "en"
+        explicitRequestedMode: AppMode? = null,
+        initialLanguageCode: String = "en",
+        initialLocation: AreaPreset? = null
     ): Result<AppMode> {
         var path = "users"
         return try {
@@ -186,28 +190,43 @@ class FindItRepository(
             path = "users/$uid"
             val docRef = db.collection("users").document(uid)
             val snap = docRef.get().await()
+            val desiredMode = explicitRequestedMode ?: initialMode
             if (!snap.exists()) {
                 val cleanName = displayName.trim().take(80).ifBlank { "Findzo Shopper" }
                 val validLang = initialLanguageCode.takeIf { it in setOf("en", "hi", "bn", "ta", "es") } ?: "en"
+                val locLabel = initialLocation?.label?.trim()?.take(120)?.takeIf { it.isNotEmpty() }
+                    ?: "Central Market Area"
+                val locLat = initialLocation?.latitude?.takeIf { it in -90.0..90.0 } ?: 22.5726
+                val locLon = initialLocation?.longitude?.takeIf { it in -180.0..180.0 } ?: 88.3639
                 val payload = buildMap<String, Any> {
                     put("userId", uid)
                     put("displayName", cleanName)
                     put("phoneNumber", "")
                     if (!photoUrl.isNullOrBlank()) put("photoUrl", photoUrl.take(2000))
-                    put("activeMode", initialMode.name)
+                    put("activeMode", desiredMode.name)
                     put("preferredLanguage", validLang)
-                    put("locationLabel", "Central Market Area")
-                    put("latitude", 22.5726)
-                    put("longitude", 88.3639)
+                    put("locationLabel", locLabel)
+                    put("latitude", locLat)
+                    put("longitude", locLon)
                     put("recentSearches", emptyList<String>())
                     put("createdAt", FieldValue.serverTimestamp())
                     put("updatedAt", FieldValue.serverTimestamp())
                 }
                 docRef.set(payload).await()
-                Result.success(initialMode)
+                Result.success(desiredMode)
             } else {
                 val existingMode = AppMode.fromRaw(snap.getString("activeMode"))
-                Result.success(existingMode)
+                if (explicitRequestedMode != null && existingMode != explicitRequestedMode) {
+                    docRef.update(
+                        mapOf(
+                            "activeMode" to explicitRequestedMode.name,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                    Result.success(explicitRequestedMode)
+                } else {
+                    Result.success(existingMode)
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -220,6 +239,9 @@ class FindItRepository(
     suspend fun updateUserProfile(
         displayName: String? = null,
         phoneNumber: String? = null,
+        photoUrl: String? = null,
+        clearPhoto: Boolean = false,
+        activeMode: AppMode? = null,
         preferredLanguage: String? = null,
         locationLabel: String? = null,
         latitude: Double? = null,
@@ -230,9 +252,15 @@ class FindItRepository(
         return try {
             val uid = requireUserId()
             path = "users/$uid"
+            val docRef = db.collection("users").document(uid)
             val updates = buildMap<String, Any> {
                 displayName?.trim()?.take(80)?.takeIf { it.isNotEmpty() }?.let { put("displayName", it) }
                 phoneNumber?.trim()?.take(30)?.let { put("phoneNumber", it) }
+                when {
+                    clearPhoto -> put("photoUrl", "")
+                    !photoUrl.isNullOrBlank() -> put("photoUrl", photoUrl.take(120_000))
+                }
+                activeMode?.let { put("activeMode", it.name) }
                 preferredLanguage?.takeIf { it in setOf("en", "hi", "bn", "ta", "es") }?.let { put("preferredLanguage", it) }
                 locationLabel?.trim()?.take(120)?.takeIf { it.isNotEmpty() }?.let { put("locationLabel", it) }
                 if (latitude != null && latitude in -90.0..90.0) put("latitude", latitude)
@@ -242,7 +270,28 @@ class FindItRepository(
                 }
                 put("updatedAt", FieldValue.serverTimestamp())
             }
-            db.collection("users").document(uid).update(updates).await()
+            val snap = docRef.get().await()
+            if (!snap.exists()) {
+                val basePayload = buildMap<String, Any> {
+                    put("userId", uid)
+                    put("displayName", displayName?.trim()?.take(80)?.ifBlank { "Findzo User" } ?: "Findzo User")
+                    put("phoneNumber", phoneNumber?.trim()?.take(30) ?: "")
+                    put("activeMode", (activeMode ?: AppMode.CUSTOMER).name)
+                    put("preferredLanguage", preferredLanguage?.takeIf { it in setOf("en", "hi", "bn", "ta", "es") } ?: "en")
+                    put("locationLabel", locationLabel?.trim()?.take(120)?.takeIf { it.isNotEmpty() } ?: "Central Market Area")
+                    put("latitude", latitude?.takeIf { it in -90.0..90.0 } ?: 22.5726)
+                    put("longitude", longitude?.takeIf { it in -180.0..180.0 } ?: 88.3639)
+                    put("recentSearches", recentSearches ?: emptyList<String>())
+                    put("createdAt", FieldValue.serverTimestamp())
+                    put("updatedAt", FieldValue.serverTimestamp())
+                    if (!clearPhoto && !photoUrl.isNullOrBlank()) {
+                        put("photoUrl", photoUrl.take(120_000))
+                    }
+                }
+                docRef.set(basePayload).await()
+            } else {
+                docRef.update(updates).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -833,6 +882,290 @@ class FindItRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, "notifications")
+        }
+    }
+
+    // --- PRIVATE OWNER ADMIN STREAMS & MODERATION ACTIONS (Enforced by firestore.rules isAdmin()) ---
+
+    fun observeAllShopsAdmin(uid: String): Flow<List<Shop>> =
+        db.collection("shops")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(Shop::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedWith(
+                        compareBy<Shop> {
+                            when (it.verification()) {
+                                VerificationStatus.PENDING -> 0
+                                VerificationStatus.VERIFIED -> 1
+                                VerificationStatus.SUSPENDED -> 2
+                            }
+                        }.thenByDescending { it.updatedAt?.toDate()?.time ?: 0L }
+                    )
+            }
+            .logFirestoreErrors(OperationType.LIST, "shops", uid)
+
+    fun observeAllCategoriesAdmin(uid: String): Flow<List<Category>> =
+        db.collection("categories")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(Category::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedBy { it.sortOrder }
+            }
+            .logFirestoreErrors(OperationType.LIST, "categories", uid)
+
+    fun observeAllProductsAdmin(uid: String): Flow<List<Product>> =
+        db.collection("products")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(Product::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
+            }
+            .logFirestoreErrors(OperationType.LIST, "products", uid)
+
+    fun observeAllReservationsAdmin(uid: String): Flow<List<Reservation>> =
+        db.collection("reservations")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(Reservation::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+            }
+            .logFirestoreErrors(OperationType.LIST, "reservations", uid)
+
+    fun observeAllReviewsAdmin(uid: String): Flow<List<Review>> =
+        db.collection("reviews")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(Review::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }
+            }
+            .logFirestoreErrors(OperationType.LIST, "reviews", uid)
+
+    fun observeAllReportsAdmin(uid: String): Flow<List<ReportItem>> =
+        db.collection("reports")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(ReportItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedWith(
+                        compareBy<ReportItem> { if (it.status == "OPEN") 0 else 1 }
+                            .thenByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                    )
+            }
+            .logFirestoreErrors(OperationType.LIST, "reports", uid)
+
+    fun observeAllUsersAdmin(uid: String): Flow<List<UserProfile>> =
+        db.collection("users")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+            }
+            .logFirestoreErrors(OperationType.LIST, "users", uid)
+
+    suspend fun adminUpdateShop(
+        shopId: String,
+        verificationStatus: VerificationStatus? = null,
+        featured: Boolean? = null,
+        active: Boolean? = null
+    ): Result<Unit> {
+        val path = "shops/$shopId"
+        return try {
+            requireUserId()
+            val updates = buildMap<String, Any> {
+                verificationStatus?.let { put("verificationStatus", it.name) }
+                featured?.let { put("featured", it) }
+                active?.let { put("active", it) }
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            db.collection("shops").document(shopId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminDeleteShop(shopId: String): Result<Unit> {
+        val path = "shops/$shopId"
+        return try {
+            requireUserId()
+            db.collection("shops").document(shopId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminCreateCategory(
+        name: String,
+        iconKey: String,
+        sortOrder: Long
+    ): Result<Unit> {
+        var path = "categories"
+        return try {
+            requireUserId()
+            val cleanName = name.trim()
+            require(cleanName.length in 2..80) { "Category name must be 2–80 characters." }
+            val cleanIcon = iconKey.trim().ifBlank { "store" }.take(40)
+            val safeSort = sortOrder.coerceIn(0L, 100L)
+            val slug = cleanName.lowercase(Locale.US)
+                .replace(Regex("[^a-z0-9]+"), "_")
+                .trim('_')
+                .take(36)
+                .ifBlank { "custom" }
+            val docId = "cat_${slug}_${(System.currentTimeMillis() % 10000L)}"
+            path = "categories/$docId"
+            db.collection("categories").document(docId).set(
+                mapOf(
+                    "name" to cleanName,
+                    "iconKey" to cleanIcon,
+                    "sortOrder" to safeSort,
+                    "active" to true,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminSetCategoryActive(categoryId: String, active: Boolean): Result<Unit> {
+        val path = "categories/$categoryId"
+        return try {
+            requireUserId()
+            db.collection("categories").document(categoryId).update("active", active).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminDeleteCategory(categoryId: String): Result<Unit> {
+        val path = "categories/$categoryId"
+        return try {
+            requireUserId()
+            db.collection("categories").document(categoryId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminUpdateReportStatus(reportId: String, status: String): Result<Unit> {
+        val path = "reports/$reportId"
+        return try {
+            requireUserId()
+            require(status in setOf("OPEN", "REVIEWED", "DISMISSED")) { "Invalid report status" }
+            db.collection("reports").document(reportId).update("status", status).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminDeleteReport(reportId: String): Result<Unit> {
+        val path = "reports/$reportId"
+        return try {
+            requireUserId()
+            db.collection("reports").document(reportId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminSetReviewActive(reviewId: String, active: Boolean): Result<Unit> {
+        val path = "reviews/$reviewId"
+        return try {
+            requireUserId()
+            db.collection("reviews").document(reviewId).update(
+                mapOf(
+                    "active" to active,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminDeleteReview(reviewId: String): Result<Unit> {
+        val path = "reviews/$reviewId"
+        return try {
+            requireUserId()
+            db.collection("reviews").document(reviewId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminSetProductActive(productId: String, active: Boolean): Result<Unit> {
+        val path = "products/$productId"
+        return try {
+            requireUserId()
+            db.collection("products").document(productId).update(
+                mapOf(
+                    "active" to active,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminUpdateReservationStatus(
+        reservationId: String,
+        newStatus: ReservationStatus,
+        statusNote: String?
+    ): Result<Unit> {
+        val path = "reservations/$reservationId"
+        return try {
+            requireUserId()
+            val updates = buildMap<String, Any> {
+                put("status", newStatus.name)
+                if (!statusNote.isNullOrBlank()) put("statusNote", statusNote.trim().take(300))
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            db.collection("reservations").document(reservationId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
         }
     }
 }

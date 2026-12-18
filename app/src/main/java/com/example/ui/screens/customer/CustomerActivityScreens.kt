@@ -1,8 +1,13 @@
 package com.example.ui.screens.customer
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,8 +30,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
@@ -38,6 +46,7 @@ import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -55,14 +64,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
 import com.example.R
 import com.example.data.model.AppMode
 import com.example.data.model.NotificationItem
@@ -77,7 +92,12 @@ import com.example.ui.i18n.LocalAppStrings
 import com.example.data.util.SearchAndGeoUtils
 import com.example.ui.components.ProductCard
 import com.example.ui.components.ReservationStatusBadge
+import com.example.ui.theme.FindzoBlue
+import com.example.ui.theme.FindzoBlueDeep
+import com.example.ui.theme.FindzoYellow
 import com.example.ui.viewmodel.ProductWithDistance
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.graphics.Color
 
 @Composable
 fun SavedProductsScreen(
@@ -389,12 +409,43 @@ fun ProfileAndSettingsScreen(
     onSelectLanguage: (AppLanguage) -> Unit,
     onSeedStarterData: () -> Unit,
     onSignOut: () -> Unit,
-    onSignOutForShopkeeper: () -> Unit
+    isOwnerAdmin: Boolean = false,
+    onOpenAdminPanel: () -> Unit = {},
+    onUpdateProfilePhoto: (String) -> Unit = {},
+    onRemoveProfilePhoto: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var nameInput by remember(profile.displayName) { mutableStateOf(profile.displayName) }
     var phoneInput by remember(profile.phoneNumber) { mutableStateOf(profile.phoneNumber) }
     var showLanguageSheet by remember { mutableStateOf(false) }
+    var isProcessingPhoto by remember { mutableStateOf(false) }
+    var previewPhotoRef by remember(profile.photoUrl) { mutableStateOf(profile.photoUrl) }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isProcessingPhoto = true
+                val encoded = SearchAndGeoUtils.compressUriToDataUri(context, uri)
+                isProcessingPhoto = false
+                if (encoded != null) {
+                    previewPhotoRef = encoded
+                    onUpdateProfilePhoto(encoded)
+                }
+            }
+        }
+    }
+
+    val launchProfilePhotoPicker = {
+        photoPicker.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    val hasPhoto = !previewPhotoRef.isNullOrBlank()
 
     LazyColumn(
         modifier = Modifier
@@ -416,23 +467,92 @@ fun ProfileAndSettingsScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(54.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer),
+                                .size(72.dp)
+                                .testTag("profile_avatar_picker_box")
+                                .clickable(
+                                    enabled = !isBusy && !isProcessingPhoto,
+                                    onClick = launchProfilePhotoPicker
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                Icons.Filled.Person,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(30.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val currentPhoto = previewPhotoRef
+                                when {
+                                    isProcessingPhoto -> {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(28.dp),
+                                            strokeWidth = 2.5.dp
+                                        )
+                                    }
+                                    !currentPhoto.isNullOrBlank() && currentPhoto.startsWith("data:image") -> {
+                                        val bitmap = remember(currentPhoto) {
+                                            SearchAndGeoUtils.decodeDataUriToBitmap(currentPhoto)
+                                        }
+                                        if (bitmap != null) {
+                                            Image(
+                                                bitmap = bitmap.asImageBitmap(),
+                                                contentDescription = "Customer profile picture",
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop
+                                            )
+                                        } else {
+                                            Icon(
+                                                Icons.Filled.Person,
+                                                contentDescription = "Default profile icon",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(36.dp)
+                                            )
+                                        }
+                                    }
+                                    !currentPhoto.isNullOrBlank() -> {
+                                        AsyncImage(
+                                            model = currentPhoto,
+                                            contentDescription = "Customer profile picture",
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    }
+                                    else -> {
+                                        Icon(
+                                            Icons.Filled.Person,
+                                            contentDescription = "Default profile icon",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(36.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(26.dp),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary,
+                                shadowElevation = 2.dp
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.CameraAlt,
+                                        contentDescription = "Change profile picture",
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
                         }
-                        Column {
+
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(profile.displayName.ifBlank { "Findzo Member" }, style = MaterialTheme.typography.titleLarge)
                             if (!userEmail.isNullOrBlank()) {
                                 Text(userEmail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -448,6 +568,47 @@ fun ProfileAndSettingsScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = launchProfilePhotoPicker,
+                            enabled = !isBusy && !isProcessingPhoto,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("profile_pick_photo_button"),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (hasPhoto) "Change Photo" else "Add Profile Photo")
+                        }
+                        if (hasPhoto) {
+                            OutlinedButton(
+                                onClick = {
+                                    previewPhotoRef = ""
+                                    onRemoveProfilePhoto()
+                                },
+                                enabled = !isBusy && !isProcessingPhoto,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("profile_remove_photo_button"),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.DeleteOutline,
+                                    contentDescription = "Remove profile picture",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("Remove", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
                         ProfileStatPill(strings.statSaved, savedCount.toString())
@@ -458,7 +619,63 @@ fun ProfileAndSettingsScreen(
             }
         }
 
-        // Locked Account Role Card (Customers cannot switch directly to Shopkeeper; must sign out)
+        // Owner-Only Private Admin Panel Entry (Strictly hidden from all other users)
+        if (isOwnerAdmin) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = FindzoBlueDeep),
+                    border = BorderStroke(1.dp, FindzoYellow.copy(alpha = 0.65f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.AdminPanelSettings,
+                                contentDescription = null,
+                                tint = FindzoYellow,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Text(
+                                text = "Findzo Admin Panel (Owner Only)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = "Verify shops, manage categories, moderate reports & reviews, and inspect live platform orders.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.86f)
+                        )
+                        Button(
+                            onClick = onOpenAdminPanel,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("open_admin_panel_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = FindzoYellow,
+                                contentColor = FindzoBlueDeep
+                            )
+                        ) {
+                            Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Open Admin Panel", fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Read-only Account Role Badge (No in-app switching between Customer and Shopkeeper)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -468,7 +685,7 @@ fun ProfileAndSettingsScreen(
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -476,28 +693,16 @@ fun ProfileAndSettingsScreen(
                     ) {
                         Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text(
-                            text = "${strings.accountRoleTitle}: ${strings.registeredCustomer}",
+                            text = "${strings.accountRoleTitle}: ${strings.customerLabel}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Text(
-                        text = strings.customerLockedMessage,
+                        text = "Signed in permanently as a Customer. Your login and saved preferences remain active on this device.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedButton(
-                        onClick = onSignOutForShopkeeper,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("sign_out_as_customer_button"),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(strings.signOutForShopkeeper)
-                    }
                 }
             }
         }
